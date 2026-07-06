@@ -280,3 +280,33 @@ def test_search_indexの再構築は重複しない(db_full):
     n_tags = db_full.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
     n_index = db_full.execute("SELECT COUNT(*) FROM search_index").fetchone()[0]
     assert n_index == n_tags
+
+
+def _write_seed(dirpath, name, text):
+    dirpath.mkdir(parents=True, exist_ok=True)
+    (dirpath / name).write_text(text, encoding="utf-8")
+
+
+def test_seeds検証は存在しないタグをエラーにする(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "expressions",
+        "joy.yaml",
+        "id: joy\ntags: [smile, gentle smile, eyebrows visible through hair]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "eyebrows visible through hair" in errors[0]
+
+
+def test_seeds検証はエイリアス表記も許容する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "styles", "media.yaml", "tags:\n  - seifuku\n  - blush\n")
+
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_seeds検証はmodelsを対象にしない(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "x.yaml", "quality_tags: 'amazing quality'\n")
+
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []

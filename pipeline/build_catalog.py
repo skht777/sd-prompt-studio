@@ -17,6 +17,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+import yaml
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCHEMA_PATH = SCRIPT_DIR / "catalog_schema.sql"
 
@@ -242,6 +244,35 @@ def build_search_index(conn: sqlite3.Connection) -> int:
     )
     conn.commit()
     return len(rows)
+
+
+def _iter_declared_tags(node) -> list[str]:
+    """YAML 構造から『キー名 tags のリスト配下の文字列』を再帰的に集める。"""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "tags" and isinstance(value, list):
+                found += [v for v in value if isinstance(v, str)]
+            else:
+                found += _iter_declared_tags(value)
+    elif isinstance(node, list):
+        for item in node:
+            found += _iter_declared_tags(item)
+    return found
+
+
+def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
+    """seeds の Danbooru 語彙フィールドを catalog と突合する(07_data_rules 準拠)。"""
+    known = {r[0] for r in conn.execute("SELECT name FROM tags")}
+    known |= {r[0] for r in conn.execute("SELECT antecedent FROM aliases")}
+    errors: list[str] = []
+    for sub in ("expressions", "styles"):
+        for yf in sorted((seeds_dir / sub).glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8"))
+            for tag in _iter_declared_tags(data):
+                if normalize_tag_name(tag) not in known:
+                    errors.append(f"{sub}/{yf.name}: 存在しないタグ: {tag}")
+    return errors
 
 
 def main() -> int:
