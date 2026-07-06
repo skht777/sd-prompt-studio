@@ -197,13 +197,15 @@ def import_axis(
         conn.executemany("UPDATE tags SET axis = ? WHERE name = ?", pairs)
     elif stats_db is not None:
         conn.execute("ATTACH DATABASE ? AS stats", (str(stats_db),))
-        conn.execute(
-            "UPDATE tags SET axis = ("
-            "  SELECT axis FROM stats.axis_map WHERE tag_canon = tags.name"
-            ") WHERE name IN (SELECT tag_canon FROM stats.axis_map)"
-        )
-        conn.commit()
-        conn.execute("DETACH DATABASE stats")
+        try:
+            conn.execute(
+                "UPDATE tags SET axis = ("
+                "  SELECT axis FROM stats.axis_map WHERE tag_canon = tags.name"
+                ") WHERE name IN (SELECT tag_canon FROM stats.axis_map)"
+            )
+            conn.commit()
+        finally:
+            conn.execute("DETACH DATABASE stats")
     else:
         print("警告: --stats-db 未指定のため axis なしの縮退ビルドです", file=sys.stderr)
         return 0
