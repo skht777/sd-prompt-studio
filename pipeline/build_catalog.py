@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import csv
 import sqlite3
 import unicodedata
 from pathlib import Path
@@ -111,6 +112,37 @@ def romaji_to_hiragana(text: str) -> str | None:
             continue
         return None
     return "".join(out)
+
+
+def import_tags(conn: sqlite3.Connection, danbooru_csv: Path) -> tuple[int, int]:
+    """tagcomplete 形式 CSV(name,category,post_count,"aliases")から tags/aliases を取り込む。
+
+    - タグ名・エイリアス名は normalize_tag_name で正準化
+    - 同名衝突は先勝ち(INSERT OR IGNORE)
+    """
+    tag_rows: list[tuple[str, int, int]] = []
+    alias_rows: list[tuple[str, str]] = []
+    with danbooru_csv.open(encoding="utf-8", newline="") as f:
+        for row in csv.reader(f):
+            if len(row) < 3 or not row[0]:
+                continue
+            name = normalize_tag_name(row[0])
+            tag_rows.append((name, int(row[1]), int(row[2])))
+            if len(row) >= 4 and row[3]:
+                for raw_alias in row[3].split(","):
+                    alias = normalize_tag_name(raw_alias)
+                    if alias and alias != name:
+                        alias_rows.append((alias, name))
+    conn.executemany(
+        "INSERT OR IGNORE INTO tags(name, category, post_count) VALUES(?, ?, ?)", tag_rows
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO aliases(antecedent, consequent) VALUES(?, ?)", alias_rows
+    )
+    conn.commit()
+    n_tags = conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
+    n_aliases = conn.execute("SELECT COUNT(*) FROM aliases").fetchone()[0]
+    return n_tags, n_aliases
 
 
 def main() -> int:

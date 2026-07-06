@@ -7,11 +7,21 @@ import pytest
 import build_catalog
 
 
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+
+
 @pytest.fixture
 def conn(tmp_path):
     c = sqlite3.connect(tmp_path / "catalog.sqlite")
     yield c
     c.close()
+
+
+@pytest.fixture
+def db_with_tags(conn):
+    build_catalog.init_db(conn)
+    build_catalog.import_tags(conn, FIXTURES / "danbooru.csv")
+    return conn
 
 
 def test_スキーマ初期化で全テーブルとビューが作られる(conn):
@@ -77,3 +87,32 @@ def test_日本語正規化はかな折り畳みとNFKCを行う(text, expected)
 )
 def test_ローマ字はひらがなへ完全変換できるときだけ変換する(text, expected):
     assert build_catalog.romaji_to_hiragana(text) == expected
+
+
+def test_タグ取り込みで正準名とカテゴリとpost数が入る(db_with_tags):
+    row = db_with_tags.execute(
+        "SELECT category, post_count, axis FROM tags WHERE name = 'long hair'"
+    ).fetchone()
+    assert row == (0, 2898315, None)
+
+
+def test_タグ取り込みは顔文字タグを保持する(db_with_tags):
+    names = {r[0] for r in db_with_tags.execute("SELECT name FROM tags")}
+    assert "^_^" in names and "+_+" in names
+    assert db_with_tags.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 20
+
+
+def test_エイリアスは正規化して正準名に対応付く(db_with_tags):
+    assert db_with_tags.execute(
+        "SELECT consequent FROM aliases WHERE antecedent = 'sole female'"
+    ).fetchone() == ("1girl",)
+    # クォート付き複数エイリアス("short-hair,shorthair")も展開される
+    assert db_with_tags.execute(
+        "SELECT consequent FROM aliases WHERE antecedent = 'shorthair'"
+    ).fetchone() == ("short hair",)
+
+
+def test_アーティストビューはcategory1のみ返す(db_with_tags):
+    assert [r for r in db_with_tags.execute("SELECT name, post_count FROM artists")] == [
+        ("wlop", 7806)
+    ]
