@@ -204,6 +204,9 @@ git commit -m "feat(catalog): カタログスキーマ v1 と init_db を実装 
 **Interfaces:**
 - Produces: `normalize_tag_name(raw: str) -> str`(underscore→space、顔文字は保持)
 - Produces: `normalize_ja(text: str) -> str`(NFKC + カタカナ→ひらがな + 小文字)
+- Produces: `romaji_to_hiragana(text: str) -> str | None`(ローマ字→ひらがな。完全変換できなければ None。
+  かな検索の実現手段: `seifuku` エイリアスから「せいふく」を索引するために使う — codex レビューで
+  「かな読みデータが無いと MATCH 'せいふく' が空になる」ことが実証されたための対策)
 
 - [ ] **Step 1: 失敗するテストを書く**(test_build_catalog.py に追記)
 
@@ -239,6 +242,20 @@ def test_タグ名の正規化は顔文字を壊さない(raw, expected):
 )
 def test_日本語正規化はかな折り畳みとNFKCを行う(text, expected):
     assert build_catalog.normalize_ja(text) == expected
+
+
+@_pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("seifuku", "せいふく"),
+        ("zettai", "ぜったい"),      # 促音
+        ("nyan", "にゃん"),          # 拗音 + 撥音
+        ("wlop", None),              # 変換不能なローマ字列は None
+        ("short-hair", None),        # 'rt' が変換不能
+    ],
+)
+def test_ローマ字はひらがなへ完全変換できるときだけ変換する(text, expected):
+    assert build_catalog.romaji_to_hiragana(text) == expected
 ```
 
 - [ ] **Step 2: テストが失敗することを確認**
@@ -274,6 +291,73 @@ def normalize_ja(text: str) -> str:
     """日本語検索用の正規化: NFKC → 小文字 → カタカナをひらがなへ折り畳み。"""
     t = unicodedata.normalize("NFKC", text).lower()
     return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in t)
+
+
+# ローマ字→ひらがな(ヘボン式/訓令式の基本形。最長一致)
+_ROMAJI_YOON = {
+    "kya": "きゃ", "kyu": "きゅ", "kyo": "きょ", "sha": "しゃ", "shu": "しゅ", "sho": "しょ",
+    "sya": "しゃ", "syu": "しゅ", "syo": "しょ", "cha": "ちゃ", "chu": "ちゅ", "cho": "ちょ",
+    "tya": "ちゃ", "tyu": "ちゅ", "tyo": "ちょ", "nya": "にゃ", "nyu": "にゅ", "nyo": "にょ",
+    "hya": "ひゃ", "hyu": "ひゅ", "hyo": "ひょ", "mya": "みゃ", "myu": "みゅ", "myo": "みょ",
+    "rya": "りゃ", "ryu": "りゅ", "ryo": "りょ", "gya": "ぎゃ", "gyu": "ぎゅ", "gyo": "ぎょ",
+    "jya": "じゃ", "jyu": "じゅ", "jyo": "じょ", "zya": "じゃ", "zyu": "じゅ", "zyo": "じょ",
+    "bya": "びゃ", "byu": "びゅ", "byo": "びょ", "pya": "ぴゃ", "pyu": "ぴゅ", "pyo": "ぴょ",
+    "shi": "し", "chi": "ち", "tsu": "つ",
+}
+_ROMAJI_BASIC = {
+    "a": "あ", "i": "い", "u": "う", "e": "え", "o": "お",
+    "ka": "か", "ki": "き", "ku": "く", "ke": "け", "ko": "こ",
+    "sa": "さ", "si": "し", "su": "す", "se": "せ", "so": "そ",
+    "ta": "た", "ti": "ち", "tu": "つ", "te": "て", "to": "と",
+    "na": "な", "ni": "に", "nu": "ぬ", "ne": "ね", "no": "の",
+    "ha": "は", "hi": "ひ", "hu": "ふ", "fu": "ふ", "he": "へ", "ho": "ほ",
+    "ma": "ま", "mi": "み", "mu": "む", "me": "め", "mo": "も",
+    "ya": "や", "yu": "ゆ", "yo": "よ",
+    "ra": "ら", "ri": "り", "ru": "る", "re": "れ", "ro": "ろ",
+    "wa": "わ", "wo": "を",
+    "ga": "が", "gi": "ぎ", "gu": "ぐ", "ge": "げ", "go": "ご",
+    "za": "ざ", "zi": "じ", "zu": "ず", "ze": "ぜ", "zo": "ぞ",
+    "da": "だ", "di": "ぢ", "du": "づ", "de": "で", "do": "ど",
+    "ba": "ば", "bi": "び", "bu": "ぶ", "be": "べ", "bo": "ぼ",
+    "pa": "ぱ", "pi": "ぴ", "pu": "ぷ", "pe": "ぺ", "po": "ぽ",
+    "ji": "じ", "vu": "ゔ",
+}
+
+
+def romaji_to_hiragana(text: str) -> str | None:
+    """ローマ字をひらがなへ変換する。1文字でも変換できなければ None(誤変換より欠落を選ぶ)。"""
+    s = text.lower()
+    out: list[str] = []
+    i = 0
+    while i < len(s):
+        # 促音: 子音の重なり(nn は撥音として下で扱う)
+        if i + 1 < len(s) and s[i] == s[i + 1] and s[i] in "kstpgzdbcfhjr":
+            out.append("っ")
+            i += 1
+            continue
+        matched = False
+        for length in (3, 2, 1):
+            chunk = s[i : i + length]
+            for table in (_ROMAJI_YOON, _ROMAJI_BASIC):
+                if chunk in table:
+                    out.append(table[chunk])
+                    i += length
+                    matched = True
+                    break
+            if matched:
+                break
+        if matched:
+            continue
+        if s[i] == "n":
+            out.append("ん")
+            i += 1
+            continue
+        if s[i] == "-":
+            out.append("ー")
+            i += 1
+            continue
+        return None
+    return "".join(out)
 ```
 
 - [ ] **Step 4: テストが通ることを確認**
@@ -757,6 +841,11 @@ def test_FTSでエイリアス経由の検索ができる(db_full):
     assert "school uniform" in _search(db_full, "seifuku")
 
 
+def test_FTSでローマ字エイリアスのかな読みでも検索できる(db_full):
+    # seifuku エイリアスのかな展開「せいふく」が索引されている(codex レビュー指摘の対策)
+    assert "school uniform" in _search(db_full, "せいふく")
+
+
 def test_search_indexの再構築は重複しない(db_full):
     build_catalog.build_search_index(db_full)
 
@@ -780,15 +869,26 @@ def build_search_index(conn: sqlite3.Connection) -> int:
     """contentless FTS5(trigram)を tags/translations/aliases から構築する。
 
     - rowid = tags.rowid(M1b の検索はこの JOIN 規約に依存)
+    - aliases 列にはエイリアス名に加え、タグ名/エイリアスの「かな読み」
+      (romaji_to_hiragana による決定的変換)も併記する — かな検索対応
     - 再実行時は全削除してから入れ直す(冪等)
     """
     conn.execute("INSERT INTO search_index(search_index) VALUES('delete-all')")
-    rows = conn.execute(
-        "SELECT t.rowid, t.name, COALESCE(tr.ja_norm, ''),"
-        " COALESCE((SELECT group_concat(antecedent, ' ') FROM aliases a"
-        "           WHERE a.consequent = t.name), '')"
+    alias_map: dict[str, list[str]] = {}
+    for antecedent, consequent in conn.execute("SELECT antecedent, consequent FROM aliases"):
+        alias_map.setdefault(consequent, []).append(antecedent)
+    rows: list[tuple[int, str, str, str]] = []
+    for rowid, name, ja_norm in conn.execute(
+        "SELECT t.rowid, t.name, COALESCE(tr.ja_norm, '')"
         " FROM tags t LEFT JOIN translations tr ON tr.tag = t.name"
-    ).fetchall()
+    ):
+        aliases = alias_map.get(name, [])
+        kana = [
+            k
+            for k in (romaji_to_hiragana(x.replace(" ", "")) for x in [name, *aliases])
+            if k
+        ]
+        rows.append((rowid, name, ja_norm, " ".join(aliases + kana)))
     conn.executemany(
         "INSERT INTO search_index(rowid, name, ja_norm, aliases) VALUES(?, ?, ?, ?)", rows
     )
@@ -1061,6 +1161,14 @@ def test_キャッシュ済みzipから必要なCSVだけ展開する(tmp_path):
 def test_オフラインでキャッシュが無ければ明確なエラー(tmp_path):
     with pytest.raises(FileNotFoundError, match="キャッシュ"):
         fetch_sources.resolve_sources(tmp_path, offline=True)
+
+
+def test_壊れたzipキャッシュはオフラインなら削除して明確なエラー(tmp_path):
+    (tmp_path / fetch_sources.ZIP_NAME).write_bytes(b"broken zip content")
+
+    with pytest.raises(FileNotFoundError, match="壊れて"):
+        fetch_sources.resolve_sources(tmp_path, offline=True)
+    assert not (tmp_path / fetch_sources.ZIP_NAME).exists()
 ```
 
 - [ ] **Step 2: テストが失敗することを確認**
@@ -1085,6 +1193,7 @@ Expected: FAIL(`ModuleNotFoundError: No module named 'fetch_sources'`)
 from __future__ import annotations
 
 import hashlib
+import shutil
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -1106,13 +1215,15 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def resolve_sources(cache_dir: Path, offline: bool) -> dict[str, Path]:
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = cache_dir / ZIP_NAME
-    if not zip_path.exists():
-        if offline:
-            raise FileNotFoundError(f"キャッシュがありません: {zip_path}(--offline を外してください)")
-        urllib.request.urlretrieve(REPO_ZIP_URL, zip_path)  # noqa: S310 - 固定 https URL
+def _download(url: str, dest: Path) -> None:
+    """一時ファイルへダウンロードしてから rename(部分ダウンロードの残骸を防ぐ)。"""
+    tmp = dest.with_suffix(".part")
+    with urllib.request.urlopen(url, timeout=60) as resp, tmp.open("wb") as f:  # noqa: S310 - 固定 https URL
+        shutil.copyfileobj(resp, f)
+    tmp.replace(dest)
+
+
+def _extract_wanted(zip_path: Path, cache_dir: Path) -> dict[str, Path]:
     out: dict[str, Path] = {}
     with zipfile.ZipFile(zip_path) as z:
         for key, filename in WANTED.items():
@@ -1122,6 +1233,25 @@ def resolve_sources(cache_dir: Path, offline: bool) -> dict[str, Path]:
                 target.write_bytes(z.read(member))
             out[key] = target
     return out
+
+
+def resolve_sources(cache_dir: Path, offline: bool) -> dict[str, Path]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = cache_dir / ZIP_NAME
+    if not zip_path.exists():
+        if offline:
+            raise FileNotFoundError(f"キャッシュがありません: {zip_path}(--offline を外してください)")
+        _download(REPO_ZIP_URL, zip_path)
+    try:
+        return _extract_wanted(zip_path, cache_dir)
+    except zipfile.BadZipFile:
+        zip_path.unlink()
+        if offline:
+            raise FileNotFoundError(
+                f"キャッシュが壊れていたため削除しました: {zip_path}(--offline を外して再実行)"
+            ) from None
+        _download(REPO_ZIP_URL, zip_path)
+        return _extract_wanted(zip_path, cache_dir)
 ```
 
 `.gitignore` に追記:
