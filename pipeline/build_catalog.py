@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -22,6 +23,94 @@ def init_db(conn: sqlite3.Connection) -> None:
     """スキーマ(catalog_schema.sql)を適用する。冪等。"""
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.commit()
+
+
+def normalize_tag_name(raw: str) -> str:
+    """タグ名を正準形(スペース区切り)へ。
+
+    顔文字タグ(^_^ / o_o / +_+ など)の "_" は区切りではないため保持する。
+    判定: "_" で分割した全パーツが1文字以下なら顔文字とみなす。
+    """
+    raw = raw.strip()
+    if "_" not in raw:
+        return raw
+    parts = raw.split("_")
+    if all(len(p) <= 1 for p in parts):
+        return raw
+    return raw.replace("_", " ")
+
+
+def normalize_ja(text: str) -> str:
+    """日本語検索用の正規化: NFKC → 小文字 → カタカナをひらがなへ折り畳み。"""
+    t = unicodedata.normalize("NFKC", text).lower()
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in t)
+
+
+# ローマ字→ひらがな(ヘボン式/訓令式の基本形。最長一致)
+_ROMAJI_YOON = {
+    "kya": "きゃ", "kyu": "きゅ", "kyo": "きょ", "sha": "しゃ", "shu": "しゅ", "sho": "しょ",
+    "sya": "しゃ", "syu": "しゅ", "syo": "しょ", "cha": "ちゃ", "chu": "ちゅ", "cho": "ちょ",
+    "tya": "ちゃ", "tyu": "ちゅ", "tyo": "ちょ", "nya": "にゃ", "nyu": "にゅ", "nyo": "にょ",
+    "hya": "ひゃ", "hyu": "ひゅ", "hyo": "ひょ", "mya": "みゃ", "myu": "みゅ", "myo": "みょ",
+    "rya": "りゃ", "ryu": "りゅ", "ryo": "りょ", "gya": "ぎゃ", "gyu": "ぎゅ", "gyo": "ぎょ",
+    "jya": "じゃ", "jyu": "じゅ", "jyo": "じょ", "zya": "じゃ", "zyu": "じゅ", "zyo": "じょ",
+    "bya": "びゃ", "byu": "びゅ", "byo": "びょ", "pya": "ぴゃ", "pyu": "ぴゅ", "pyo": "ぴょ",
+    "shi": "し", "chi": "ち", "tsu": "つ",
+}
+_ROMAJI_BASIC = {
+    "a": "あ", "i": "い", "u": "う", "e": "え", "o": "お",
+    "ka": "か", "ki": "き", "ku": "く", "ke": "け", "ko": "こ",
+    "sa": "さ", "si": "し", "su": "す", "se": "せ", "so": "そ",
+    "ta": "た", "ti": "ち", "tu": "つ", "te": "て", "to": "と",
+    "na": "な", "ni": "に", "nu": "ぬ", "ne": "ね", "no": "の",
+    "ha": "は", "hi": "ひ", "hu": "ふ", "fu": "ふ", "he": "へ", "ho": "ほ",
+    "ma": "ま", "mi": "み", "mu": "む", "me": "め", "mo": "も",
+    "ya": "や", "yu": "ゆ", "yo": "よ",
+    "ra": "ら", "ri": "り", "ru": "る", "re": "れ", "ro": "ろ",
+    "wa": "わ", "wo": "を",
+    "ga": "が", "gi": "ぎ", "gu": "ぐ", "ge": "げ", "go": "ご",
+    "za": "ざ", "zi": "じ", "zu": "ず", "ze": "ぜ", "zo": "ぞ",
+    "da": "だ", "di": "ぢ", "du": "づ", "de": "で", "do": "ど",
+    "ba": "ば", "bi": "び", "bu": "ぶ", "be": "べ", "bo": "ぼ",
+    "pa": "ぱ", "pi": "ぴ", "pu": "ぷ", "pe": "ぺ", "po": "ぽ",
+    "ji": "じ", "vu": "ゔ",
+}
+
+
+def romaji_to_hiragana(text: str) -> str | None:
+    """ローマ字をひらがなへ変換する。1文字でも変換できなければ None(誤変換より欠落を選ぶ)。"""
+    s = text.lower()
+    out: list[str] = []
+    i = 0
+    while i < len(s):
+        # 促音: 子音の重なり(nn は撥音として下で扱う)
+        if i + 1 < len(s) and s[i] == s[i + 1] and s[i] in "kstpgzdbcfhjr":
+            out.append("っ")
+            i += 1
+            continue
+        matched = False
+        for length in (3, 2, 1):
+            chunk = s[i : i + length]
+            for table in (_ROMAJI_YOON, _ROMAJI_BASIC):
+                if chunk in table:
+                    out.append(table[chunk])
+                    i += length
+                    matched = True
+                    break
+            if matched:
+                break
+        if matched:
+            continue
+        if s[i] == "n":
+            out.append("ん")
+            i += 1
+            continue
+        if s[i] == "-":
+            out.append("ー")
+            i += 1
+            continue
+        return None
+    return "".join(out)
 
 
 def main() -> int:
