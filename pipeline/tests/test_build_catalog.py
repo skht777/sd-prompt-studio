@@ -141,3 +141,29 @@ def test_同名衝突は先勝ちで自己参照エイリアスは登録しな�
         "SELECT post_count FROM tags WHERE name = 'long hair'"
     ).fetchone() == (100,)
     assert conn.execute("SELECT antecedent FROM aliases").fetchall() == [("longhair",)]
+
+
+def test_翻訳は手動分がmachineより優先される(db_with_tags):
+    build_catalog.import_translations(
+        db_with_tags, FIXTURES / "danbooru-jp.csv", FIXTURES / "danbooru-machine-jp.csv"
+    )
+
+    assert db_with_tags.execute(
+        "SELECT ja, source FROM translations WHERE tag = 'smile'"
+    ).fetchone() == ("笑顔", "manual")
+    assert db_with_tags.execute(
+        "SELECT ja, ja_norm, source FROM translations WHERE tag = 'serafuku'"
+    ).fetchone() == ("セーラー服", "せーらー服", "machine")
+
+
+def test_tagsに存在しない翻訳行は捨てられる(db_with_tags):
+    build_catalog.import_translations(
+        db_with_tags, FIXTURES / "danbooru-jp.csv", FIXTURES / "danbooru-machine-jp.csv"
+    )
+
+    orphans = db_with_tags.execute(
+        "SELECT COUNT(*) FROM translations t WHERE NOT EXISTS"
+        " (SELECT 1 FROM tags WHERE name = t.tag)"
+    ).fetchone()[0]
+    assert orphans == 0
+    assert db_with_tags.execute("SELECT COUNT(*) FROM translations").fetchone()[0] == 8

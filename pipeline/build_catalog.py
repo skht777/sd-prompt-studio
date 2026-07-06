@@ -145,6 +145,42 @@ def import_tags(conn: sqlite3.Connection, danbooru_csv: Path) -> tuple[int, int]
     return n_tags, n_aliases
 
 
+def _read_translation_csv(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    with path.open(encoding="utf-8", newline="") as f:
+        for row in csv.reader(f):
+            if len(row) >= 2 and row[0] and row[1]:
+                out.setdefault(normalize_tag_name(row[0]), row[1].strip())
+    return out
+
+
+def import_translations(
+    conn: sqlite3.Connection, manual_csv: Path, machine_csv: Path
+) -> int:
+    """日本語訳を品質階層付きで取り込む(manual > machine。seed は将来 seeds から)。
+
+    - machine ファイルは手動分を含むマージ版のため、manual に無い行だけを machine とする
+    - tags に存在しないタグの訳は捨てる(整合性維持)
+    """
+    manual = _read_translation_csv(manual_csv)
+    machine = _read_translation_csv(machine_csv)
+    rows = [(tag, ja, normalize_ja(ja), "manual") for tag, ja in manual.items()]
+    rows += [
+        (tag, ja, normalize_ja(ja), "machine")
+        for tag, ja in machine.items()
+        if tag not in manual
+    ]
+    conn.executemany(
+        "INSERT OR REPLACE INTO translations(tag, ja, ja_norm, source) VALUES(?, ?, ?, ?)",
+        rows,
+    )
+    conn.execute(
+        "DELETE FROM translations WHERE tag NOT IN (SELECT name FROM tags)"
+    )
+    conn.commit()
+    return conn.execute("SELECT COUNT(*) FROM translations").fetchone()[0]
+
+
 def main() -> int:
     import argparse
     import sys
