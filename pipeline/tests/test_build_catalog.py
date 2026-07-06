@@ -116,3 +116,28 @@ def test_アーティストビューはcategory1のみ返す(db_with_tags):
     assert [r for r in db_with_tags.execute("SELECT name, post_count FROM artists")] == [
         ("wlop", 7806)
     ]
+
+
+def test_取り込み件数をタプルで返す(conn):
+    build_catalog.init_db(conn)
+
+    result = build_catalog.import_tags(conn, FIXTURES / "danbooru.csv")
+
+    assert result == (20, 19)
+
+
+def test_同名衝突は先勝ちで自己参照エイリアスは登録しない(conn, tmp_path):
+    build_catalog.init_db(conn)
+    dup_csv = tmp_path / "dup.csv"
+    dup_csv.write_text(
+        'long_hair,0,100,"longhair,long_hair"\nlong_hair,0,999,\n', encoding="utf-8"
+    )
+
+    result = build_catalog.import_tags(conn, dup_csv)
+
+    # 2行目の同名タグは無視(先勝ち)、正規化後に自身と一致するエイリアスは除外
+    assert result == (1, 1)
+    assert conn.execute(
+        "SELECT post_count FROM tags WHERE name = 'long hair'"
+    ).fetchone() == (100,)
+    assert conn.execute("SELECT antecedent FROM aliases").fetchall() == [("longhair",)]
