@@ -1,0 +1,53 @@
+<!-- @dsCard group="Components" name="検証・警告リスト" subtitle="ルール別の警告表示とワンクリック修正" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --warn: #e0b45a; --error: #e07070; --ok: #6ec48a;
+  }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; margin: 0; padding: 32px; }
+  h1 { font-size: 16px; margin: 0 0 20px; }
+  .panel { max-width: 560px; background: var(--s1); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .head { padding: 10px 16px; font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; }
+  .head .cnt { font-family: ui-monospace, monospace; font-size: 11px; }
+  .cnt.e { color: var(--error); } .cnt.w { color: var(--warn); }
+  .item { padding: 11px 16px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 18px 1fr auto; gap: 4px 10px; font-size: 12px; }
+  .item:last-child { border-bottom: none; }
+  .item .ico { grid-row: span 2; font-size: 13px; }
+  .item .rule { font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); }
+  .item .msg { grid-column: 2; line-height: 1.5; }
+  .item .msg code { background: var(--s3); border-radius: 4px; padding: 1px 5px; font-size: 11px; font-family: ui-monospace, monospace; }
+  .item .msg code.bad { color: var(--error); } .item .msg code.good { color: var(--ok); }
+  .actions { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  button { font: inherit; font-size: 11px; font-weight: 600; border-radius: 6px; padding: 4px 12px; cursor: pointer; border: 1px solid var(--line); background: var(--s3); color: var(--text); }
+  button.fix { background: var(--accent); border-color: var(--accent); color: #10122b; }
+  button.dis { color: var(--muted); background: transparent; }
+</style>
+<h1>検証・警告リスト(プレビューペイン下部)</h1>
+<div class="panel">
+  <div class="head">検証結果 <span class="cnt e">✕ 1 error</span><span class="cnt w">⚠ 3 warnings</span></div>
+
+  <div class="item">
+    <span class="ico">✕</span><span class="rule">dialect-mix</span>
+    <div class="msg"><code class="bad">score_9</code> は Pony 方言です。Illustrious/NoobAI では品質が落ちます。</div>
+    <div class="actions"><button class="fix">削除する</button><button class="dis">無視</button></div>
+  </div>
+
+  <div class="item">
+    <span class="ico">⚠</span><span class="rule">negative-form</span>
+    <div class="msg">否定形 <code class="bad">without sleeves</code> は効きません。<code class="good">sleeveless</code> に置換を推奨。</div>
+    <div class="actions"><button class="fix">置換する</button><button class="dis">無視</button></div>
+  </div>
+
+  <div class="item">
+    <span class="ico">⚠</span><span class="rule">escape</span>
+    <div class="msg"><code class="bad">saber (fate)</code> の括弧が未エスケープです → <code class="good">saber \(fate\)</code></div>
+    <div class="actions"><button class="fix">修正する</button><button class="dis">無視</button></div>
+  </div>
+
+  <div class="item">
+    <span class="ico">⚠</span><span class="rule">conflict</span>
+    <div class="msg"><code>smile</code> / <code>gentle smile</code> / <code>soft smile</code> の重ねは表情が平均化されます(3個まで推奨)。</div>
+    <div class="actions"><button class="fix">選んで削除</button><button class="dis">無視</button></div>
+  </div>
+</div>

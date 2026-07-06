@@ -1,0 +1,142 @@
+<!-- @dsCard group="Pages" name="表情デザイナー" subtitle="七情プリセット / パーツ別調整 / 連動サジェスト" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --accent-2: #5bc4d4; --warn: #e0b45a; --ok: #6ec48a;
+    --ax: #e88bc4;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; margin: 0; font-size: 13px; }
+  .mono { font-family: ui-monospace, "JetBrains Mono", monospace; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--s1); }
+  header .ttl { font-weight: 700; font-size: 14px; }
+  header .ttl i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--ax); margin-right: 8px; }
+  header .close { margin-left: auto; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .wrap { display: grid; grid-template-columns: 1fr 340px; height: 640px; }
+  .left { padding: 16px 20px; overflow-y: auto; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 18px 0 10px; }
+  h2:first-child { margin-top: 0; }
+
+  .emogrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .emo { background: var(--s1); border: 1px solid var(--line); border-radius: 10px; padding: 10px 6px; text-align: center; cursor: pointer; }
+  .emo .g { font-size: 20px; }
+  .emo .n { font-size: 11px; margin-top: 4px; }
+  .emo.on { border-color: var(--ax); background: rgba(232,139,196,.1); }
+
+  .varrow { display: flex; gap: 8px; margin-top: 10px; }
+  .var { flex: 1; background: var(--s1); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .var.on { border-color: var(--ax); background: rgba(232,139,196,.08); }
+  .var .n { font-size: 12px; font-weight: 600; }
+  .var .t { font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); margin-top: 5px; line-height: 1.6; }
+
+  .parts { display: grid; grid-template-columns: 64px 1fr; gap: 8px 14px; align-items: center; }
+  .parts .lb { font-size: 12px; color: var(--muted); }
+  .seg { display: flex; gap: 5px; flex-wrap: wrap; }
+  .seg span { font-size: 11px; font-family: ui-monospace, monospace; border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; color: var(--muted); cursor: pointer; background: var(--s1); }
+  .seg span.on { border-color: var(--ax); color: var(--text); background: rgba(232,139,196,.1); }
+  .seg span.none { font-family: inherit; }
+
+  .right { border-left: 1px solid var(--line); background: var(--s1); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 8px; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--s2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-family: ui-monospace, monospace; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--ax); }
+  .chip .w { font-size: 10px; color: var(--accent); font-weight: 600; }
+  .slider { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .track { flex: 1; height: 4px; background: var(--s3); border-radius: 2px; position: relative; }
+  .track .fill { position: absolute; left: 0; width: 62%; top: 0; bottom: 0; background: var(--ax); border-radius: 2px; }
+  .track .knob { position: absolute; left: 62%; top: 50%; transform: translate(-50%,-50%); width: 14px; height: 14px; border-radius: 50%; background: var(--text); }
+  .linked { border-color: var(--accent-2); }
+  .linked .why { font-size: 10px; color: var(--accent-2); }
+  .sugitem { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(44,54,72,.5); font-size: 12px; }
+  .sugitem:first-of-type { border-top: none; }
+  .sugitem .t { font-family: ui-monospace, monospace; }
+  .sugitem .why { font-size: 10px; color: var(--accent-2); }
+  .sugitem .add { margin-left: auto; color: var(--accent); font-weight: 700; cursor: pointer; }
+  .guard { border-color: var(--warn); font-size: 11.5px; line-height: 1.6; }
+  .guard b { color: var(--warn); }
+  .apply { margin-top: auto; display: flex; gap: 8px; }
+  .apply button { flex: 1; font: inherit; font-size: 12px; font-weight: 600; padding: 9px 0; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); background: var(--s3); color: var(--text); }
+  .apply button.primary { background: var(--accent); border-color: var(--accent); color: #10122b; }
+</style>
+
+<header><span class="ttl"><i></i>表情デザイナー</span><span style="color:var(--muted);font-size:11px">七情ベース22プリセット(Danbooru正準タグ補正済み)</span><span class="close">✕</span></header>
+
+<div class="wrap">
+  <div class="left">
+    <h2>1. 感情を選ぶ(七情)</h2>
+    <div class="emogrid">
+      <div class="emo on"><div class="g">😊</div><div class="n">喜</div></div>
+      <div class="emo"><div class="g">😠</div><div class="n">怒</div></div>
+      <div class="emo"><div class="g">😢</div><div class="n">哀</div></div>
+      <div class="emo"><div class="g">😨</div><div class="n">懼</div></div>
+      <div class="emo"><div class="g">😍</div><div class="n">愛</div></div>
+      <div class="emo"><div class="g">😖</div><div class="n">悪</div></div>
+      <div class="emo"><div class="g">🥵</div><div class="n">欲</div></div>
+    </div>
+
+    <h2>2. 強度・ニュアンス</h2>
+    <div class="varrow">
+      <div class="var"><div class="n">ささやかな喜び</div><div class="t">light smile, happy, parted lips</div></div>
+      <div class="var on"><div class="n">喜び</div><div class="t">smile, happy, open mouth, sparkling eyes</div></div>
+      <div class="var"><div class="n">満面の笑み</div><div class="t">laughing, open mouth, half-closed eyes, ^_^</div></div>
+      <div class="var"><div class="n">楽しさ</div><div class="t">laughing, grin, one eye closed</div></div>
+    </div>
+
+    <h2>3. パーツ別に微調整</h2>
+    <div class="parts">
+      <span class="lb">目</span>
+      <div class="seg"><span class="none">そのまま</span><span class="on">smiling eyes</span><span>half-closed eyes</span><span>sparkling eyes</span><span>^_^ (閉じ)</span></div>
+      <span class="lb">眉</span>
+      <div class="seg"><span class="none on">そのまま</span><span>raised eyebrows</span><span>furrowed brow</span></div>
+      <span class="lb">頬</span>
+      <div class="seg"><span class="none">なし</span><span class="on">blush</span><span>nose blush</span><span>full-face blush</span><span>raised cheeks</span></div>
+      <span class="lb">口</span>
+      <div class="seg"><span>closed mouth</span><span class="on">parted lips</span><span>open mouth</span><span>:d</span><span>grin</span></div>
+      <span class="lb">記号</span>
+      <div class="seg"><span class="none on">なし</span><span>^_^</span><span>one eye closed</span><span>;d</span></div>
+      <span class="lb">エフェクト</span>
+      <div class="seg"><span class="none on">なし</span><span>tears</span><span>sweatdrop</span><span>anger vein</span><span>heart</span></div>
+    </div>
+
+    <h2>4. ハイライト(目のサイズと分離管理)</h2>
+    <div class="parts">
+      <span class="lb">catchlight</span>
+      <div class="seg"><span class="none on">既定</span><span>glossy eyes</span><span>eye reflection</span><span>gradient eyes</span></div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="card">
+      <h3>構成中の表情タグ(4 個 / 上限目安 5)</h3>
+      <div class="chips">
+        <span class="chip"><i></i>smile</span>
+        <span class="chip"><i></i>smiling eyes</span>
+        <span class="chip"><i></i>blush<span class="w">:0.7</span></span>
+        <span class="chip"><i></i>parted lips</span>
+      </div>
+      <h3 style="margin-top:12px">全体強度</h3>
+      <div class="slider">控えめ<div class="track"><div class="fill"></div><div class="knob"></div></div>強め</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:6px">0.7 → タグ全体に (tag:0.7)〜(tag:0.9) を配分</div>
+    </div>
+
+    <div class="card linked">
+      <h3>連動サジェスト <span class="why">「目・頬・口角の連動」ルール</span></h3>
+      <div class="sugitem"><span class="t">raised cheeks</span><span class="why">smile と連動</span><span class="add">+</span></div>
+      <div class="sugitem"><span class="t">happy</span><span class="why">感情の明示</span><span class="add">+</span></div>
+      <div class="sugitem"><span class="t">looking at viewer</span><span class="why">PMI 3.8</span><span class="add">+</span></div>
+    </div>
+
+    <div class="card guard">
+      <b>⚠ 破綻ガード</b><br>
+      「open mouth + wide-eyed」は破綻しやすい組み合わせです。閉じ目笑い(^_^)か parted lips が安定します。
+    </div>
+
+    <div class="apply">
+      <button>リセット</button>
+      <button class="primary">表情スロットに適用</button>
+    </div>
+  </div>
+</div>

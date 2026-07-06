@@ -1,0 +1,78 @@
+# sd-prompt-studio
+
+Danbooru タグベースのアニメ系画像生成モデル(Illustrious XL / NoobAI-XL 系統)向けプロンプト作成支援ツール。
+プロンプトを「軸(ロケーション/カメラ/表情/服装…)別のスロット構造」として分解・再構成し、
+モデル別文法(タグ順・品質タグ・ネガティブ)を自動適用する。
+
+## 現在の状態
+
+M1 ハーネス構築済み(backend/frontend/e2e/pipeline/seeds/CI/Docker)。機能実装はこれから。
+まず docs/ の仕様書を読むこと:
+
+- `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
+- `docs/spec-architecture.md` — 技術構成(Rust axum + React、pipeline、スキーマ、マイルストーン)
+- デザインモック: `design/`(claude.ai/design の「sd-prompt-studio」プロジェクトと同期)
+
+## 技術スタック
+
+- backend/: Rust edition 2024 + axum 0.8 + rusqlite(bundled, FTS5)。レイヤー規約 `routers → services`
+- frontend/: React 19 + Vite 8 + TypeScript + Tailwind v4 + TanStack Query + zustand
+- pipeline/: Python(オフラインで data/catalog.sqlite を生成。アプリ実行時は Python 不要)
+- lint: oxlint/oxfmt(TS)、clippy pedantic + fmt(Rust)。e2e: Playwright
+- ハーネスの参考実装: ローカルの稼働プロジェクト(参照先は `CLAUDE.local.md`)
+
+## Commands
+
+```bash
+# 開発サーバー (別ターミナルで並走)
+cd backend && cargo run                 # API: http://localhost:8000
+cd frontend && npm run dev              # UI:  http://localhost:5173 (/api は 8000 へ proxy)
+
+# バックエンド
+cd backend && cargo fmt --check         # 整形チェック
+cd backend && cargo clippy --all-targets -- -D warnings
+cd backend && cargo test
+
+# フロントエンド
+npx oxlint frontend/ e2e/               # ルートから (設定は .oxlintrc.json)
+cd frontend && npm run typecheck
+cd frontend && npm test                 # vitest
+cd frontend && npm run build            # tsc -b && vite build
+
+# E2E (backend/frontend を専用ポート 8801/5874 で自動起動)
+npm run test:e2e
+
+# Docker
+docker compose up --build               # http://localhost:8000
+```
+
+## 外部資産(参照のみ・コピー元)
+
+具体的なパス・出典・取り扱い注意は `CLAUDE.local.md`(gitignored)を参照。
+外部資産の実パスや出典をコミット対象ファイルに書かないこと。
+コーパス派生データ(catalog.sqlite)は再配布不可。data/ は gitignore を維持する。
+
+## 開発規約
+
+詳細は `.claude/rules/` を参照(自動ロードされる)。要点:
+
+- TDD: Red → Green → Refactor を小刻みに。テスト名は日本語で振る舞いを記述(`04_testing.md`)
+- 1 論理変更 = 1 コミット(Conventional Commits、`03_git_rules.md`)。リファクタと機能追加は別コミット
+- 仕様は `docs/spec-*.md`(コミット)、作業計画は `docs/plan-*.md`(gitignored、`06_planning.md`)
+- モデル固有値はハードコードせず seeds/ に置く。データ資産の再配布禁止・参照パス規約は `07_data_rules.md`
+
+## 実装時に特に気を付けたいこと
+
+### TDD
+- Red → Green → Refactor を小刻みに回す
+- 失敗するテストを先に書いてから最小限の実装
+- テスト名は日本語で振る舞いを記述
+
+### Git Workflow
+- 1つの論理的な変更単位ごとにコミットする（テストが通る状態で）
+- リファクタリングと機能追加は別コミット（Tidy First）
+- 作業完了時にコミットを忘れずに行う
+
+### ドキュメント
+- 仕様書: `docs/spec-*.md`（アーキテクチャ、UI、パフォーマンス）
+- 実装計画: `docs/plan-*.md` に保存（gitignored、ローカル保全のみ）

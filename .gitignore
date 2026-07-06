@@ -141,3 +141,32 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# sd-prompt-studio
+data/
+docs/plan-*.md
+docker-compose.override.yml
+
+# Rust
+backend/target/
+
+# e2e
+e2e/test-results/
+e2e/playwright-report/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# design 一時ファイルなし (design/ はコミット対象)
+
+# 個人メモ(ローカル参照のみ、公開リポジトリに含めない)
+knowledge/
+
+# Claude Code ローカル設定
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# ローカル環境メモ(外部資産のパス・出典。コミット禁止)
+CLAUDE.local.md

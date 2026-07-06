@@ -1,0 +1,129 @@
+<!-- @dsCard group="Pages" name="画風デザイナー" subtitle="アーティスト検索+重みブレンド / 年代タグ / LoRAスロット" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --accent-2: #5bc4d4; --warn: #e0b45a; --error: #e07070; --ok: #6ec48a;
+    --ax: #b06ae0;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; margin: 0; font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--s1); }
+  header .ttl { font-weight: 700; font-size: 14px; }
+  header .ttl i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--ax); margin-right: 8px; }
+  header .close { margin-left: auto; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .wrap { display: grid; grid-template-columns: 1fr 360px; height: 640px; }
+  .left { padding: 16px 20px; overflow-y: auto; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 18px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  .search { display: flex; align-items: center; gap: 8px; background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; color: var(--muted); font-size: 12px; max-width: 480px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; color: var(--muted); font-size: 10px; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 10px; border-bottom: 1px solid rgba(44,54,72,.5); }
+  td.t { font-family: ui-monospace, monospace; }
+  td .pc { font-family: ui-monospace, monospace; color: var(--muted); }
+  .eff { display: inline-block; font-size: 10px; border-radius: 4px; padding: 2px 8px; font-weight: 600; }
+  .eff.ok { background: rgba(110,196,138,.15); color: var(--ok); }
+  .eff.mid { background: rgba(224,180,90,.15); color: var(--warn); }
+  .eff.low { background: rgba(224,112,112,.15); color: var(--error); }
+  td .add { color: var(--accent); font-weight: 700; cursor: pointer; }
+
+  .yearrow, .mediarow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .yearrow span, .mediarow span { font-size: 11px; font-family: ui-monospace, monospace; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; color: var(--muted); cursor: pointer; background: var(--s1); }
+  .yearrow span.on, .mediarow span.on { border-color: var(--ax); color: var(--text); background: rgba(176,106,224,.12); }
+
+  .right { border-left: 1px solid var(--line); background: var(--s1); padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 10px; font-size: 11px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
+  .blend { display: grid; gap: 10px; }
+  .brow { display: grid; grid-template-columns: 1fr 90px 34px; gap: 10px; align-items: center; }
+  .brow .nm { font-family: ui-monospace, monospace; font-size: 12px; }
+  .track { height: 4px; background: var(--s3); border-radius: 2px; position: relative; }
+  .track .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ax); border-radius: 2px; }
+  .track .knob { position: absolute; top: 50%; transform: translate(-50%,-50%); width: 12px; height: 12px; border-radius: 50%; background: var(--text); }
+  .brow .v { font-family: ui-monospace, monospace; font-size: 11px; color: var(--accent); text-align: right; }
+  .out { font-family: ui-monospace, monospace; font-size: 11.5px; color: #c9d2e3; background: var(--s2); border-radius: 6px; padding: 8px 10px; margin-top: 10px; line-height: 1.6; }
+
+  .lora { display: grid; gap: 8px; }
+  .lrow { background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+  .lrow .nm { font-size: 12px; font-weight: 600; }
+  .lrow .tw { font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); }
+  .lrow .st { font-family: ui-monospace, monospace; font-size: 11px; color: var(--accent-2); grid-row: span 2; align-self: center; }
+  .sum { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .sum b.warn { color: var(--warn); }
+  .guard { border-color: var(--warn); font-size: 11.5px; line-height: 1.6; }
+  .guard b { color: var(--warn); }
+  .apply { margin-top: auto; display: flex; gap: 8px; }
+  .apply button { flex: 1; font: inherit; font-size: 12px; font-weight: 600; padding: 9px 0; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); background: var(--s3); color: var(--text); }
+  .apply button.primary { background: var(--accent); border-color: var(--accent); color: #10122b; }
+</style>
+
+<header><span class="ttl"><i></i>画風デザイナー</span><span style="color:var(--muted);font-size:11px">アーティストタグ 16,000+ / post数=効き予測</span><span class="close">✕</span></header>
+
+<div class="wrap">
+  <div class="left">
+    <h2>アーティストタグ検索</h2>
+    <div class="search">🔍 作家名・画風で検索(例: watercolor, 厚塗り)…</div>
+    <table>
+      <tr><th>タグ</th><th>Danbooru posts</th><th>効き予測</th><th></th></tr>
+      <tr><td class="t">ciloranko</td><td class="pc">14,220</td><td><span class="eff ok">◎ 画風把握済み</span></td><td><span class="add">+ ブレンドへ</span></td></tr>
+      <tr><td class="t">wlop</td><td class="pc">7,806</td><td><span class="eff ok">◎ 画風把握済み</span></td><td><span class="add">+ ブレンドへ</span></td></tr>
+      <tr><td class="t">kazutake hazano</td><td class="pc">871</td><td><span class="eff ok">○ 機能する</span></td><td><span class="add">+ ブレンドへ</span></td></tr>
+      <tr><td class="t">rella</td><td class="pc">3,102</td><td><span class="eff ok">◎ 画風把握済み</span></td><td><span class="add">+ ブレンドへ</span></td></tr>
+      <tr><td class="t">mika pikazo</td><td class="pc">1,432</td><td><span class="eff ok">○ 機能する</span></td><td><span class="add">+ ブレンドへ</span></td></tr>
+      <tr><td class="t">obscure_artist_x</td><td class="pc">38</td><td><span class="eff low">△ LoRA 推奨</span></td><td><span class="add">+ ブレンドへ</span></td></tr>
+    </table>
+
+    <h2>年代タグ</h2>
+    <div class="yearrow">
+      <span class="on">newest</span><span>recent</span><span>mid</span><span>early</span><span>oldest</span><span class="on">very awa</span>
+    </div>
+    <div style="font-size:10px;color:var(--muted);margin-top:6px">very awa は柔らかく淡い方向に効く(DINOv2 実測 0.725 &gt; newest)</div>
+
+    <h2>メディア・スタイルタグ</h2>
+    <div class="mediarow">
+      <span class="on">watercolor \(medium\)</span><span>oil painting \(medium\)</span><span>anime screencap</span>
+      <span>flat color</span><span>cel shading</span><span>sketch</span><span>line art</span><span>official art</span><span>chibi</span>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="card">
+      <h3>アーティストブレンド(2)</h3>
+      <div class="blend">
+        <div class="brow"><span class="nm">ciloranko</span><div class="track"><div class="fill" style="width:70%"></div><div class="knob" style="left:70%"></div></div><span class="v">0.7</span></div>
+        <div class="brow"><span class="nm">wlop</span><div class="track"><div class="fill" style="width:40%"></div><div class="knob" style="left:40%"></div></div><span class="v">0.4</span></div>
+      </div>
+      <div class="out">(ciloranko:0.7), (wlop:0.4), year 2023, very awa, watercolor \(medium\)</div>
+    </div>
+
+    <div class="card">
+      <h3>LoRA スロット(2) <span>+ 追加</span></h3>
+      <div class="lora">
+        <div class="lrow">
+          <span class="nm">HS-Rhapsodic (画風)</span>
+          <span class="st">model 0.7 / clip 0.4</span>
+          <span class="tw">trigger: rhapsodic, inkblot, sinuous brushstroke lines</span>
+        </div>
+        <div class="lrow">
+          <span class="nm">detail-fix v3 (ディテール補正)</span>
+          <span class="st">model 0.5 / clip 0.5</span>
+          <span class="tw">trigger: なし(常時適用)</span>
+        </div>
+      </div>
+      <div class="sum"><span>strength 合計</span><b class="warn">1.2 / 1.5 ⚠ 上限接近</b></div>
+      <div class="out">&lt;lora:HS-Rhapsodic:0.7:0.4&gt; &lt;lora:detail-fix-v3:0.5&gt;</div>
+    </div>
+
+    <div class="card guard">
+      <b>⚠ 画風LoRA使用中</b><br>
+      アーティストタグ 2 件とスタイル LoRA の併用は干渉することがあります。効きが濁る場合はアーティストタグの重みを 0.5 以下へ。
+    </div>
+
+    <div class="apply">
+      <button>リセット</button>
+      <button class="primary">画風スロットに適用</button>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,4 @@
+# リンカ高速化 (mold が必要: sudo apt-get install mold)
+# 注: [build].rustflags は [target.*].rustflags があると無視されるため、target 側に集約する
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "link-arg=-fuse-ld=mold", "-C", "target-cpu=native"]

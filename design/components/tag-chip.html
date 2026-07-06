@@ -1,0 +1,66 @@
+<!-- @dsCard group="Components" name="タグチップ" subtitle="状態: 通常 / 重み付き / 警告 / ロック / 選択中" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --accent-2: #5bc4d4;
+    --warn: #e0b45a; --error: #e07070;
+    --ax-expression: #e88bc4; --ax-attire: #9a86e8; --ax-framing: #6aa8e0;
+    --ax-location: #7ab86a; --ax-quality: #8f9bb0; --ax-character: #e07a9b;
+  }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; margin: 0; padding: 32px; }
+  h1 { font-size: 16px; margin: 0 0 20px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 24px 0 10px; }
+  .lane { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--s2); border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 12px 5px 9px; font-size: 13px; cursor: grab;
+    font-family: ui-monospace, "JetBrains Mono", monospace;
+  }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .chip .w { font-size: 11px; color: var(--accent); font-weight: 600; }
+  .chip .tk { font-size: 10px; color: var(--muted); border-left: 1px solid var(--line); padding-left: 7px; }
+  .chip.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(139,147,248,.25); background: #232a44; }
+  .chip.warn { border-color: var(--warn); }
+  .chip.warn .b { color: var(--warn); font-size: 11px; }
+  .chip.err { border-color: var(--error); border-style: dashed; }
+  .chip.err .b { color: var(--error); font-size: 11px; }
+  .chip.lock { opacity: .95; }
+  .chip.lock .lk { color: var(--muted); font-size: 11px; }
+  .chip.ghost { background: transparent; border-style: dashed; color: var(--muted); }
+  .note { color: var(--muted); font-size: 11px; margin-top: 6px; }
+  .popover { margin-top: 14px; width: 320px; background: var(--s3); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .popover .name { font-family: ui-monospace, monospace; font-size: 14px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .popover .name i { width: 8px; height: 8px; border-radius: 50%; background: var(--ax-expression); }
+  .slider { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); }
+  .track { flex: 1; height: 4px; background: var(--s1); border-radius: 2px; position: relative; }
+  .track .fill { position: absolute; left: 30%; right: 45%; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+  .track .knob { position: absolute; left: 55%; top: 50%; transform: translate(-50%,-50%); width: 14px; height: 14px; border-radius: 50%; background: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .track .tick { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .5; }
+  .popover .val { font-family: ui-monospace, monospace; color: var(--accent); font-weight: 600; font-size: 13px; }
+  .popover .hint { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+</style>
+<h1>タグチップ</h1>
+
+<h2>状態バリエーション</h2>
+<div class="lane">
+  <span class="chip"><i style="background:var(--ax-location)"></i>classroom<span class="tk">2tk</span></span>
+  <span class="chip"><i style="background:var(--ax-expression)"></i>gentle smile<span class="w">:0.8</span><span class="tk">3tk</span></span>
+  <span class="chip sel"><i style="background:var(--ax-attire)"></i>school uniform<span class="w">:1.2</span><span class="tk">3tk</span></span>
+  <span class="chip warn"><i style="background:var(--ax-expression)"></i>smile<span class="b">⚠ 冗長</span></span>
+  <span class="chip err"><i style="background:var(--ax-quality)"></i>score_9<span class="b">✕ Pony方言</span></span>
+  <span class="chip lock"><i style="background:var(--ax-character)"></i>ganyu \(genshin impact\)<span class="lk">🔒</span></span>
+  <span class="chip ghost">+ タグを追加</span>
+</div>
+<div class="note">丸ドット=軸カラー / :n.n=重み / ntk=トークンコスト / 🔒=直列化位置固定。重み1.0のときは重み表示を省略。</div>
+
+<h2>選択時ポップオーバー(重み調整)</h2>
+<div class="popover">
+  <div class="name"><i></i>gentle smile</div>
+  <div class="slider">0.5<div class="track"><div class="fill"></div><div class="tick"></div><div class="knob"></div></div>1.5</div>
+  <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
+    <span class="val">(gentle smile:0.8)</span><span style="font-size:11px;color:var(--muted)">3 tokens</span>
+  </div>
+  <div class="hint">0.5〜0.8 = 程度を弱める(微笑み) / 1.5 超は Deep Fried 警告。目盛りは 1.0。</div>
+</div>

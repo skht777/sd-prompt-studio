@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+/* デザイントークン (design/foundations/tokens.html と同期を保つ) */
+@theme {
+  --color-bg: #0e1116;
+  --color-s1: #151a22;
+  --color-s2: #1c2330;
+  --color-s3: #242d3d;
+  --color-line: #2c3648;
+  --color-fg: #e8ebf2;
+  --color-muted: #97a1b4;
+  --color-accent: #8b93f8;
+  --color-accent-2: #5bc4d4;
+  --color-warn: #e0b45a;
+  --color-error: #e07070;
+  --color-ok: #6ec48a;
+
+  /* 軸カラー (spec-product §2.1) */
+  --color-ax-subject: #d9a441;
+  --color-ax-character: #e07a9b;
+  --color-ax-rating: #d96a6a;
+  --color-ax-appearance: #4fb8a8;
+  --color-ax-expression: #e88bc4;
+  --color-ax-attire: #9a86e8;
+  --color-ax-activity: #e0956a;
+  --color-ax-nsfw: #c74b6e;
+  --color-ax-framing: #6aa8e0;
+  --color-ax-location: #7ab86a;
+  --color-ax-time: #5bc4d4;
+  --color-ax-style: #b06ae0;
+  --color-ax-quality: #8f9bb0;
+  --color-ax-negative: #7d8698;
+
+  --font-sans: "Inter", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-bg text-fg font-sans antialiased;
+}

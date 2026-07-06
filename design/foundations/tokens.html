@@ -1,0 +1,82 @@
+<!-- @dsCard group="Foundations" name="デザイントークン" subtitle="カラー / タイポグラフィ / 軸カラー" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --accent-2: #5bc4d4;
+    --warn: #e0b45a; --error: #e07070; --ok: #6ec48a;
+    --ax-subject: #d9a441; --ax-character: #e07a9b; --ax-rating: #d96a6a;
+    --ax-appearance: #4fb8a8; --ax-expression: #e88bc4; --ax-attire: #9a86e8;
+    --ax-activity: #e0956a; --ax-nsfw: #c74b6e; --ax-framing: #6aa8e0;
+    --ax-location: #7ab86a; --ax-time: #5bc4d4; --ax-style: #b06ae0;
+    --ax-quality: #8f9bb0; --ax-negative: #7d8698;
+  }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; margin: 0; padding: 32px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 24px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 28px 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .swatch { width: 132px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--s1); }
+  .swatch .c { height: 56px; }
+  .swatch .m { padding: 8px 10px; font-size: 11px; }
+  .swatch .m b { display: block; font-weight: 600; }
+  .swatch .m code { color: var(--muted); font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 10px; }
+  .axgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .ax { display: flex; align-items: center; gap: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  .ax i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .ax span { color: var(--muted); font-size: 10px; margin-left: auto; font-family: ui-monospace, monospace; }
+  .type { background: var(--s1); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; display: grid; gap: 10px; }
+  .type .t1 { font-size: 20px; font-weight: 700; }
+  .type .t2 { font-size: 14px; font-weight: 600; }
+  .type .t3 { font-size: 13px; }
+  .type .t4 { font-size: 12px; color: var(--muted); }
+  .type .mono { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 13px; color: var(--accent-2); }
+  .type small { color: var(--muted); font-size: 10px; margin-left: 12px; }
+</style>
+<h1>sd-prompt-studio デザイントークン</h1>
+<div class="sub">ダークテーマ前提(color-scheme: dark)。タグの軸(axis)ごとに識別色を持つ。</div>
+
+<h2>サーフェス階層</h2>
+<div class="row">
+  <div class="swatch"><div class="c" style="background:#0e1116"></div><div class="m"><b>--bg</b><code>#0e1116</code></div></div>
+  <div class="swatch"><div class="c" style="background:#151a22"></div><div class="m"><b>--s1</b><code>#151a22</code></div></div>
+  <div class="swatch"><div class="c" style="background:#1c2330"></div><div class="m"><b>--s2</b><code>#1c2330</code></div></div>
+  <div class="swatch"><div class="c" style="background:#242d3d"></div><div class="m"><b>--s3</b><code>#242d3d</code></div></div>
+  <div class="swatch"><div class="c" style="background:#2c3648"></div><div class="m"><b>--line</b><code>#2c3648</code></div></div>
+</div>
+
+<h2>セマンティック</h2>
+<div class="row">
+  <div class="swatch"><div class="c" style="background:#8b93f8"></div><div class="m"><b>--accent</b><code>#8b93f8 主操作</code></div></div>
+  <div class="swatch"><div class="c" style="background:#5bc4d4"></div><div class="m"><b>--accent-2</b><code>#5bc4d4 トークン数</code></div></div>
+  <div class="swatch"><div class="c" style="background:#e0b45a"></div><div class="m"><b>--warn</b><code>#e0b45a 警告</code></div></div>
+  <div class="swatch"><div class="c" style="background:#e07070"></div><div class="m"><b>--error</b><code>#e07070 エラー</code></div></div>
+  <div class="swatch"><div class="c" style="background:#6ec48a"></div><div class="m"><b>--ok</b><code>#6ec48a 正常</code></div></div>
+</div>
+
+<h2>軸カラー(スロット/チップ識別)</h2>
+<div class="axgrid">
+  <div class="ax"><i style="background:var(--ax-subject)"></i>主体 <span>subject</span></div>
+  <div class="ax"><i style="background:var(--ax-character)"></i>キャラ <span>character</span></div>
+  <div class="ax"><i style="background:var(--ax-rating)"></i>レーティング <span>rating</span></div>
+  <div class="ax"><i style="background:var(--ax-appearance)"></i>容姿 <span>appearance</span></div>
+  <div class="ax"><i style="background:var(--ax-expression)"></i>表情 <span>expression</span></div>
+  <div class="ax"><i style="background:var(--ax-attire)"></i>服装 <span>attire</span></div>
+  <div class="ax"><i style="background:var(--ax-activity)"></i>行為・姿勢 <span>activity</span></div>
+  <div class="ax"><i style="background:var(--ax-nsfw)"></i>NSFW <span>nsfw_act</span></div>
+  <div class="ax"><i style="background:var(--ax-framing)"></i>構図 <span>framing</span></div>
+  <div class="ax"><i style="background:var(--ax-location)"></i>ロケーション <span>location</span></div>
+  <div class="ax"><i style="background:var(--ax-time)"></i>時間・天候 <span>time_weather</span></div>
+  <div class="ax"><i style="background:var(--ax-style)"></i>画風 <span>style</span></div>
+  <div class="ax"><i style="background:var(--ax-quality)"></i>品質 <span>quality</span></div>
+  <div class="ax"><i style="background:var(--ax-negative)"></i>ネガティブ <span>negative</span></div>
+</div>
+
+<h2>タイポグラフィ</h2>
+<div class="type">
+  <div class="t1">見出し 20/700 — レシピ名・画面タイトル<small>Inter / Hiragino Sans / Noto Sans JP</small></div>
+  <div class="t2">セクション 14/600 — スロット名・パネル見出し</div>
+  <div class="t3">本文 13/400 — 説明・リスト</div>
+  <div class="t4">補助 12/400 muted — メタ情報・ヒント</div>
+  <div class="mono">mono 13 — 1girl, solo, masterpiece (タグ・プロンプトは常に等幅)<small>ui-monospace / JetBrains Mono</small></div>
+</div>

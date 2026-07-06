@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  HUSKY: "0"
+  CARGO_INCREMENTAL: 0
+  # CI では .cargo/config.toml の target-cpu=native / mold 指定を上書きする
+  # (proc-macro .so が runner CPU で SIGILL を起こすのを防ぐ。mold は apt で導入して引き継ぐ)
+  RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+
+jobs:
+  lint-and-test-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mold
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: rust-backend
+      - run: cd backend && cargo fmt --check
+      - run: cd backend && cargo clippy --all-targets -- -D warnings
+      - run: cd backend && cargo test
+
+  lint-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: ".node-version"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci
+      - run: cd frontend && npm ci
+      - run: npx oxlint frontend/ e2e/
+      - run: npx oxfmt --check --ignore-path .gitignore frontend/
+      - run: cd frontend && npm run typecheck
+
+  test-frontend:
+    needs: lint-frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: ".node-version"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - run: cd frontend && npm ci
+      - run: cd frontend && npx vitest run
+      - run: cd frontend && npm run build
+
+  e2e:
+    needs: [lint-and-test-backend, test-frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mold
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: rust-backend
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: ".node-version"
+          cache: "npm"
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - run: cd frontend && npm ci
+      - run: cd e2e && npm ci
+      - run: cd e2e && npx playwright install --with-deps chromium
+      # Playwright webServer タイムアウト防止: 事前ビルド
+      - run: cd backend && cargo build
+      - run: cd e2e && npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/test-results/
+
+  docker:
+    needs: e2e
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -t sd-prompt-studio:ci .
+      - run: docker run -d -p 8000:8000 --name studio sd-prompt-studio:ci
+      - name: Health check
+        run: curl -f --retry 15 --retry-delay 3 --retry-all-errors http://localhost:8000/api/health
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs studio --tail 50

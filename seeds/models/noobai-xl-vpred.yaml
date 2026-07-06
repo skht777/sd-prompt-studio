@@ -1,0 +1,29 @@
+# モデルプリセット (spec-product §2.2)
+id: noobai-xl-vpred
+arch: noobai
+name: "NoobAI XL (V-pred)"
+slot_order:
+  - subject
+  - character
+  - rating
+  - appearance
+  - expression
+  - attire
+  - activity
+  - nsfw_act
+  - framing
+  - location
+  - time_weather
+  - style
+  - quality
+quality_tags: "masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest"
+quality_position: tail
+negative_preset: "lowres, (worst quality, bad quality:1.2), bad anatomy, sketch, jpeg artifacts, signature, watermark, old, oldest, censored, bar_censor, chibi, simple background"
+year_tags: [newest, recent, mid, early, oldest]
+gen_params:
+  cfg: "4-5"
+  steps: "28-35"
+  sampler: "Euler (Karras不可)"
+  notes: "V-pred: ModelSamplingDiscrete + RescaleCFG(0.2)"
+emphasis_policy: conservative
+tag_format: danbooru

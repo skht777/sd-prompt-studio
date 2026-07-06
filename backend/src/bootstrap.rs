@@ -1,0 +1,20 @@
+//! アプリケーションの組み立て (router / middleware / 静的ファイル)
+
+use axum::Router;
+use tower_http::{compression::CompressionLayer, trace::TraceLayer};
+
+/// API ルーター + 静的ファイル配信を組み立てる
+pub fn build_app() -> Router {
+    let api = Router::new().merge(crate::routers::health::router());
+
+    let mut app = Router::new().nest("/api", api);
+
+    // Docker 配布時はフロントエンドのビルド成果物を同居配信する (開発時は Vite が別ポートで担う)
+    let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "static".into());
+    if std::path::Path::new(&static_dir).is_dir() {
+        app = app.fallback_service(tower_http::services::ServeDir::new(static_dir));
+    }
+
+    app.layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http())
+}

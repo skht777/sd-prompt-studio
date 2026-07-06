@@ -1,0 +1,246 @@
+<!-- @dsCard group="Pages" name="ビルダー(メイン画面)" subtitle="3ペイン: カタログ / スロットボード / プレビュー" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --accent-2: #5bc4d4; --warn: #e0b45a; --error: #e07070; --ok: #6ec48a;
+    --ax-subject: #d9a441; --ax-character: #e07a9b; --ax-appearance: #4fb8a8;
+    --ax-expression: #e88bc4; --ax-attire: #9a86e8; --ax-framing: #6aa8e0;
+    --ax-location: #7ab86a; --ax-style: #b06ae0; --ax-quality: #8f9bb0; --ax-negative: #7d8698;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; margin: 0; font-size: 13px; }
+  .mono { font-family: ui-monospace, "JetBrains Mono", monospace; }
+
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--s1); }
+  header .logo { font-weight: 700; font-size: 14px; }
+  header .logo em { color: var(--accent); font-style: normal; }
+  .modelsel { display: flex; align-items: center; gap: 8px; background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 12px; }
+  .modelsel b { color: var(--accent-2); }
+  .modelsel .car { color: var(--muted); }
+  .profile { font-size: 11px; color: var(--muted); }
+  .profile b { color: var(--text); font-weight: 600; }
+  header .sp { flex: 1; }
+  .recipe { font-size: 12px; color: var(--muted); }
+  .recipe b { color: var(--text); }
+
+  .cols { display: grid; grid-template-columns: 290px 1fr 400px; height: 760px; }
+
+  /* 左: カタログ */
+  .catalog { border-right: 1px solid var(--line); background: var(--s1); display: flex; flex-direction: column; }
+  .search { margin: 12px; display: flex; align-items: center; gap: 8px; background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; color: var(--muted); font-size: 12px; }
+  .search kbd { margin-left: auto; font-size: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+  .axnav { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px 10px; }
+  .axnav span { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); cursor: pointer; }
+  .axnav span.on { background: rgba(232,139,196,.12); border-color: var(--ax-expression); color: var(--ax-expression); }
+  .cathead { padding: 8px 14px 4px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .tagrow { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-top: 1px solid rgba(44,54,72,.5); cursor: pointer; }
+  .tagrow:hover { background: var(--s2); }
+  .tagrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--ax-expression); flex: none; }
+  .tagrow .t { font-family: ui-monospace, monospace; font-size: 12px; }
+  .tagrow .jp { color: var(--muted); font-size: 10px; }
+  .tagrow .jp.mt { opacity: .6; }
+  .tagrow .jp.mt::after { content: "機"; font-size: 8px; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; margin-left: 4px; color: var(--muted); }
+  .tagrow .pc { margin-left: auto; font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; }
+  .tagrow .add { color: var(--accent); font-weight: 700; }
+  .search b { color: var(--text); font-weight: 400; }
+  .search .hit { margin-left: auto; font-size: 10px; color: var(--accent-2); }
+
+  /* 中央: スロットボード */
+  .board { overflow-y: auto; padding: 14px 18px; background: var(--bg); }
+  .slot { margin-bottom: 12px; }
+  .slothead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .slothead i { width: 9px; height: 9px; border-radius: 3px; }
+  .slothead .nm { font-size: 12px; font-weight: 600; }
+  .slothead .tk { font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; }
+  .slothead .sug { margin-left: auto; font-size: 10px; color: var(--accent); cursor: pointer; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: var(--s1); border: 1px dashed var(--line); border-radius: 10px; min-height: 22px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--s2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px 4px 8px; font-size: 12px; font-family: ui-monospace, monospace; cursor: grab; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .chip .w { font-size: 10px; color: var(--accent); font-weight: 600; }
+  .chip.warn { border-color: var(--warn); }
+  .chip.ghost { background: transparent; border: none; color: var(--muted); cursor: pointer; }
+  .sugrow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .sugrow span { font-size: 11px; font-family: ui-monospace, monospace; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+  .sugrow span b { color: var(--accent-2); font-weight: 400; }
+
+  /* 右: プレビュー */
+  .preview { border-left: 1px solid var(--line); background: var(--s1); display: flex; flex-direction: column; }
+  .pv-sec { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .pv-sec h3 { margin: 0 0 8px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; font-weight: 600; }
+  .budget { height: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; display: flex; overflow: hidden; position: relative; }
+  .budget .seg { height: 100%; }
+  .budget .n { position: absolute; right: 6px; top: 0; font-size: 10px; color: var(--ok); font-family: ui-monospace, monospace; line-height: 16px; }
+  .ptext { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.7; color: #c9d2e3; }
+  .ptext .hl-q { color: var(--ax-quality); }
+  .ptext .hl-w { color: var(--accent); }
+  .ptext.neg { color: #a3abbd; }
+  .pv-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .pv-actions button { flex: 1; font: inherit; font-size: 12px; font-weight: 600; padding: 8px 0; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); background: var(--s3); color: var(--text); }
+  .pv-actions button.primary { background: var(--accent); border-color: var(--accent); color: #10122b; }
+  .warnitem { display: flex; gap: 8px; align-items: baseline; font-size: 11.5px; padding: 6px 0; border-top: 1px solid rgba(44,54,72,.5); }
+  .warnitem:first-of-type { border-top: none; }
+  .warnitem .fix { margin-left: auto; color: var(--accent); font-size: 11px; cursor: pointer; flex: none; }
+  .gp { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .gp div { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 10px; color: var(--muted); }
+  .gp div b { display: block; color: var(--text); font-size: 11.5px; font-family: ui-monospace, monospace; margin-top: 2px; }
+</style>
+
+<header>
+  <span class="logo">sd-<em>prompt</em>-studio</span>
+  <span class="modelsel">モデル: <b>NoobAI XL (V-pred)</b><span class="car">▾</span></span>
+  <span class="profile">出力先: <b>ComfyUI</b> ▾</span>
+  <span class="sp"></span>
+  <span class="recipe">レシピ: <b>放課後の教室・微笑み</b> ● 未保存</span>
+</header>
+
+<div class="cols">
+  <!-- 左: タグカタログ -->
+  <aside class="catalog">
+    <div class="search">🔍 <b>ほほえみ|</b><span class="hit">日本語 12 件ヒット</span> <kbd>/</kbd></div>
+    <div class="axnav">
+      <span>主体</span><span>容姿</span><span class="on">表情</span><span>服装</span><span>行為</span>
+      <span>構図</span><span>場所</span><span>時間</span><span>画風</span><span>NSFW</span>
+    </div>
+    <div class="cathead"><span>表情 / expression (248)</span><span>post数順 ▾</span></div>
+    <div class="tagrow"><i></i><span class="t">smile</span><span class="jp">笑顔</span><span class="pc">2.1M</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">blush</span><span class="jp">頬染め</span><span class="pc">1.8M</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">gentle smile</span><span class="jp">やさしい微笑み</span><span class="pc">48K</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">parted lips</span><span class="jp">薄く開いた唇</span><span class="pc">690K</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">half-closed eyes</span><span class="jp">半目</span><span class="pc">180K</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">smiling eyes</span><span class="jp">笑い目</span><span class="pc">31K</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">expressionless</span><span class="jp">無表情</span><span class="pc">210K</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">embarrassed</span><span class="jp">恥ずかしがり</span><span class="pc">160K</span><span class="add">+</span></div>
+    <div class="tagrow"><i></i><span class="t">seductive smile</span><span class="jp mt">誘惑的な笑顔</span><span class="pc">120K</span><span class="add">+</span></div>
+  </aside>
+
+  <!-- 中央: スロットボード -->
+  <main class="board">
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-subject)"></i><span class="nm">主体</span><span class="tk">4tk</span><span class="sug">✨ サジェスト</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-subject)"></i>1girl</span>
+        <span class="chip"><i style="background:var(--ax-subject)"></i>solo</span>
+        <span class="chip ghost">+</span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-appearance)"></i><span class="nm">容姿</span><span class="tk">11tk</span><span class="sug">✨ サジェスト</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-appearance)"></i>long black hair</span>
+        <span class="chip"><i style="background:var(--ax-appearance)"></i>blue eyes</span>
+        <span class="chip"><i style="background:var(--ax-appearance)"></i>hair between eyes</span>
+        <span class="chip ghost">+</span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-expression)"></i><span class="nm">表情</span><span class="tk">9tk</span><span class="sug">🎭 表情デザイナー</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-expression)"></i>gentle smile<span class="w">:0.8</span></span>
+        <span class="chip"><i style="background:var(--ax-expression)"></i>smiling eyes</span>
+        <span class="chip"><i style="background:var(--ax-expression)"></i>blush<span class="w">:0.7</span></span>
+        <span class="chip ghost">+</span>
+      </div>
+      <div class="sugrow">
+        <span>+ raised cheeks <b>連動</b></span><span>+ parted lips <b>PMI 4.2</b></span><span>+ looking at viewer <b>PMI 3.8</b></span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-attire)"></i><span class="nm">服装</span><span class="tk">7tk</span><span class="sug">✨ サジェスト</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-attire)"></i>school uniform</span>
+        <span class="chip"><i style="background:var(--ax-attire)"></i>pleated skirt</span>
+        <span class="chip warn"><i style="background:var(--ax-attire)"></i>red scarf ⚠</span>
+        <span class="chip ghost">+</span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-framing)"></i><span class="nm">構図</span><span class="tk">6tk</span><span class="sug">✨ サジェスト</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-framing)"></i>upper body</span>
+        <span class="chip"><i style="background:var(--ax-framing)"></i>looking at viewer</span>
+        <span class="chip"><i style="background:var(--ax-framing)"></i>from side<span class="w">:0.5</span></span>
+        <span class="chip ghost">+</span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-location)"></i><span class="nm">ロケーション</span><span class="tk">8tk</span><span class="sug">✨ サジェスト</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-location)"></i>classroom</span>
+        <span class="chip"><i style="background:var(--ax-location)"></i>window</span>
+        <span class="chip"><i style="background:var(--ax-location)"></i>sunset</span>
+        <span class="chip ghost">+</span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-style)"></i><span class="nm">画風</span><span class="tk">5tk</span><span class="sug">🎨 画風デザイナー</span></div>
+      <div class="chips">
+        <span class="chip"><i style="background:var(--ax-style)"></i>ciloranko<span class="w">:0.7</span></span>
+        <span class="chip"><i style="background:var(--ax-style)"></i>year 2023</span>
+        <span class="chip ghost">+</span>
+      </div>
+    </div>
+
+    <div class="slot">
+      <div class="slothead"><i style="background:var(--ax-quality)"></i><span class="nm">品質(プリセット自動)</span><span class="tk">13tk</span></div>
+      <div class="chips" style="opacity:.85">
+        <span class="chip"><i style="background:var(--ax-quality)"></i>masterpiece</span>
+        <span class="chip"><i style="background:var(--ax-quality)"></i>best quality</span>
+        <span class="chip"><i style="background:var(--ax-quality)"></i>amazing quality</span>
+        <span class="chip"><i style="background:var(--ax-quality)"></i>very aesthetic</span>
+        <span class="chip"><i style="background:var(--ax-quality)"></i>absurdres</span>
+        <span class="chip"><i style="background:var(--ax-quality)"></i>newest</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- 右: プレビュー -->
+  <aside class="preview">
+    <div class="pv-sec">
+      <h3><span>トークンバジェット</span><span>チャンク 1/1</span></h3>
+      <div class="budget">
+        <div class="seg" style="width:6%;background:var(--ax-subject)"></div>
+        <div class="seg" style="width:15%;background:var(--ax-appearance)"></div>
+        <div class="seg" style="width:12%;background:var(--ax-expression)"></div>
+        <div class="seg" style="width:9%;background:var(--ax-attire)"></div>
+        <div class="seg" style="width:8%;background:var(--ax-framing)"></div>
+        <div class="seg" style="width:11%;background:var(--ax-location)"></div>
+        <div class="seg" style="width:7%;background:var(--ax-style)"></div>
+        <div class="seg" style="width:17%;background:var(--ax-quality)"></div>
+        <span class="n">63 / 75</span>
+      </div>
+    </div>
+    <div class="pv-sec">
+      <h3><span>ポジティブ</span><span>📋 コピー</span></h3>
+      <div class="ptext">1girl, solo, long black hair, blue eyes, hair between eyes, <span class="hl-w">(gentle smile:0.8)</span>, smiling eyes, <span class="hl-w">(blush:0.7)</span>, school uniform, pleated skirt, red scarf, upper body, looking at viewer, <span class="hl-w">(from side:0.5)</span>, classroom, window, sunset, <span class="hl-w">(ciloranko:0.7)</span>, year 2023, <span class="hl-q">masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest</span></div>
+    </div>
+    <div class="pv-sec">
+      <h3><span>ネガティブ(プリセット)</span><span>📋 コピー</span></h3>
+      <div class="ptext neg">lowres, (worst quality, bad quality:1.2), bad anatomy, sketch, jpeg artifacts, signature, watermark, old, oldest, censored, bar_censor, chibi, simple background</div>
+    </div>
+    <div class="pv-sec">
+      <h3><span>検証 — ⚠ 1</span></h3>
+      <div class="warnitem">⚠ <span><b>conflict:</b> red scarf と sunset の同系色。BREAK 分離を推奨</span><span class="fix">修正 →</span></div>
+    </div>
+    <div class="pv-sec">
+      <h3><span>推奨生成パラメータ(NoobAI V-pred)</span></h3>
+      <div class="gp">
+        <div>CFG<b>4–5</b></div>
+        <div>Steps<b>28–35</b></div>
+        <div>Sampler<b>Euler</b></div>
+        <div>特記<b>RescaleCFG</b></div>
+      </div>
+      <div class="pv-actions">
+        <button class="primary">プロンプトをコピー</button>
+        <button>エクスポート ▾</button>
+        <button>保存</button>
+      </div>
+    </div>
+  </aside>
+</div>

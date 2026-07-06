@@ -1,0 +1,27 @@
+{
+  "private": true,
+  "scripts": {
+    "prepare": "husky",
+    "test:e2e": "cd e2e && npx playwright test"
+  },
+  "devDependencies": {
+    "husky": "^9.1.0",
+    "lint-staged": "^16.0.0",
+    "oxfmt": "^0.46.0",
+    "oxlint": "^1.61.0"
+  },
+  "lint-staged": {
+    "frontend/**/*.{ts,tsx}": [
+      "oxlint",
+      "oxfmt --write"
+    ],
+    "e2e/**/*.ts": [
+      "oxlint",
+      "oxfmt --write"
+    ],
+    "backend/src/**/*.rs": [
+      "bash -c 'source \"$HOME/.cargo/env\" 2>/dev/null; cd backend && cargo fmt -- --check'",
+      "bash -c 'source \"$HOME/.cargo/env\" 2>/dev/null; cd backend && cargo clippy --all-targets -- -D warnings'"
+    ]
+  }
+}

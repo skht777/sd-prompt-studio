@@ -1,0 +1,85 @@
+<!-- @dsCard group="Components" name="トークンバジェットバー" subtitle="75トークンルール可視化: 通常 / 超過 / 品質タグ落ち" -->
+<style>
+  :root {
+    --bg: #0e1116; --s1: #151a22; --s2: #1c2330; --s3: #242d3d;
+    --line: #2c3648; --text: #e8ebf2; --muted: #97a1b4;
+    --accent: #8b93f8; --accent-2: #5bc4d4; --warn: #e0b45a; --error: #e07070; --ok: #6ec48a;
+    --ax-subject: #d9a441; --ax-appearance: #4fb8a8; --ax-expression: #e88bc4;
+    --ax-attire: #9a86e8; --ax-framing: #6aa8e0; --ax-location: #7ab86a;
+    --ax-style: #b06ae0; --ax-quality: #8f9bb0;
+  }
+  body { background: var(--bg); color: var(--text); font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; margin: 0; padding: 32px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 11px; margin-bottom: 24px; }
+  h2 { font-size: 12px; color: var(--muted); margin: 26px 0 8px; display: flex; justify-content: space-between; max-width: 640px; }
+  h2 .n { font-family: ui-monospace, monospace; }
+  h2 .n.ok { color: var(--ok); } h2 .n.warn { color: var(--warn); } h2 .n.err { color: var(--error); }
+  .bar { max-width: 640px; height: 22px; background: var(--s1); border: 1px solid var(--line); border-radius: 6px; position: relative; display: flex; overflow: hidden; }
+  .seg { height: 100%; }
+  .chunkline { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--text); opacity: .8; }
+  .chunkline em { position: absolute; top: -16px; left: -10px; font-size: 9px; font-style: normal; color: var(--muted); font-family: ui-monospace, monospace; }
+  .over { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(-45deg, transparent 0 4px, rgba(224,112,112,.28) 4px 8px); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 10px; color: var(--muted); max-width: 640px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 8px; border-radius: 2px; }
+  .callout { max-width: 608px; margin-top: 10px; background: var(--s2); border: 1px solid var(--warn); border-radius: 8px; padding: 9px 14px; font-size: 12px; display: flex; gap: 10px; align-items: baseline; }
+  .callout.err { border-color: var(--error); }
+  .callout b { flex: none; }
+  .callout .fix { margin-left: auto; flex: none; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; }
+</style>
+<h1>トークンバジェットバー</h1>
+<div class="sub">スロット別の消費内訳を軸カラーで表示。75/150 のチャンク境界に固定マーカー。プレビューペイン上部に常駐。</div>
+
+<h2><span>✓ 収まっている(既定目標達成)</span><span class="n ok">58 / 75 tokens</span></h2>
+<div class="bar">
+  <div class="seg" style="width:8%;  background:var(--ax-subject)"></div>
+  <div class="seg" style="width:13%; background:var(--ax-appearance)"></div>
+  <div class="seg" style="width:9%;  background:var(--ax-expression)"></div>
+  <div class="seg" style="width:12%; background:var(--ax-attire)"></div>
+  <div class="seg" style="width:8%;  background:var(--ax-framing)"></div>
+  <div class="seg" style="width:9%;  background:var(--ax-location)"></div>
+  <div class="seg" style="width:18%; background:var(--ax-quality)"></div>
+</div>
+<div class="legend">
+  <span><i style="background:var(--ax-subject)"></i>主体 6</span>
+  <span><i style="background:var(--ax-appearance)"></i>容姿 10</span>
+  <span><i style="background:var(--ax-expression)"></i>表情 7</span>
+  <span><i style="background:var(--ax-attire)"></i>服装 9</span>
+  <span><i style="background:var(--ax-framing)"></i>構図 6</span>
+  <span><i style="background:var(--ax-location)"></i>背景 7</span>
+  <span><i style="background:var(--ax-quality)"></i>品質 13</span>
+</div>
+
+<h2><span>⚠ 75 超過 — 品質タグが第2チャンクへ(quality-cut)</span><span class="n warn">91 / 75 tokens</span></h2>
+<div class="bar">
+  <div class="seg" style="width:7%;  background:var(--ax-subject)"></div>
+  <div class="seg" style="width:15%; background:var(--ax-appearance)"></div>
+  <div class="seg" style="width:12%; background:var(--ax-expression)"></div>
+  <div class="seg" style="width:14%; background:var(--ax-attire)"></div>
+  <div class="seg" style="width:10%; background:var(--ax-framing)"></div>
+  <div class="seg" style="width:12%; background:var(--ax-location)"></div>
+  <div class="seg" style="width:9%;  background:var(--ax-style)"></div>
+  <div class="seg" style="width:16%; background:var(--ax-quality); opacity:.55"></div>
+  <div class="chunkline" style="left:82%"><em>75</em></div>
+</div>
+<div class="callout">
+  <b>⚠ quality-cut</b> 品質タグ 6 個中 5 個が第 2 チャンクに落ちています。切り捨て系環境では無視されます。
+  <span class="fix">コンテンツタグを削る →</span>
+</div>
+
+<h2><span>✕ 出力先が切り捨て系(CivitAI 等)で超過</span><span class="n err">91 / 75 tokens</span></h2>
+<div class="bar">
+  <div class="seg" style="width:7%;  background:var(--ax-subject)"></div>
+  <div class="seg" style="width:15%; background:var(--ax-appearance)"></div>
+  <div class="seg" style="width:12%; background:var(--ax-expression)"></div>
+  <div class="seg" style="width:14%; background:var(--ax-attire)"></div>
+  <div class="seg" style="width:10%; background:var(--ax-framing)"></div>
+  <div class="seg" style="width:12%; background:var(--ax-location)"></div>
+  <div class="seg" style="width:12%; background:var(--ax-style)"></div>
+  <div class="chunkline" style="left:82%"><em>75</em></div>
+  <div class="over" style="width:18%"></div>
+</div>
+<div class="callout err">
+  <b>✕ token-overflow</b> 出力先「CivitAI ジェネレータ」は 75 で切り捨てます。斜線部分のタグは完全に無視されます。
+  <span class="fix">削減候補を提示 →</span>
+</div>
