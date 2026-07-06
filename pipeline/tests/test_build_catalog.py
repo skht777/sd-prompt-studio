@@ -167,3 +167,18 @@ def test_tagsに存在しない翻訳行は捨てられる(db_with_tags):
     ).fetchone()[0]
     assert orphans == 0
     assert db_with_tags.execute("SELECT COUNT(*) FROM translations").fetchone()[0] == 8
+
+
+def test_未知タグの翻訳は実際に除去される(db_with_tags, tmp_path):
+    # fixtures と独立に、tags に存在しないタグを含む翻訳 CSV で DELETE の実効性を検証
+    manual_csv = tmp_path / "manual.csv"
+    manual_csv.write_text("", encoding="utf-8")
+    machine_csv = tmp_path / "machine.csv"
+    machine_csv.write_text("smile,笑顔\nnonexistent_tag,存在しない訳\n", encoding="utf-8")
+
+    n = build_catalog.import_translations(db_with_tags, manual_csv, machine_csv)
+
+    assert n == 1  # smile のみ残る
+    assert db_with_tags.execute(
+        "SELECT COUNT(*) FROM translations WHERE tag = 'nonexistent_tag'"
+    ).fetchone()[0] == 0
