@@ -1,0 +1,51 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo fmt*)",
+      "Bash(cargo clippy*)",
+      "Bash(cargo test*)",
+      "Bash(cargo check*)",
+      "Bash(cargo build*)",
+      "Bash(cd backend && cargo *)",
+      "Bash(npm run *)",
+      "Bash(npm test*)",
+      "Bash(npm ci*)",
+      "Bash(npm install*)",
+      "Bash(npx oxlint *)",
+      "Bash(npx oxfmt *)",
+      "Bash(npx vitest *)",
+      "Bash(npx tsc *)",
+      "Bash(npx playwright *)",
+      "Bash(cd e2e && npx playwright *)",
+      "Bash(python3 pipeline/*)",
+      "Bash(sqlite3 data/*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git branch*)",
+      "Bash(git blame*)",
+      "Bash(git rev-parse*)",
+      "Bash(git ls-files*)",
+      "Bash(ls *)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:danbooru.donmai.us)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path // .tool_response.filePath // empty' | { read -r f; case \"$f\" in *.rs) rustfmt --edition 2024 \"$f\";; *.ts|*.tsx) npx oxfmt --write \"$f\";; esac; } 2>/dev/null || true",
+            "timeout": 30,
+            "statusMessage": "整形中 (rustfmt / oxfmt)"
+          }
+        ]
+      }
+    ]
+  }
+}
