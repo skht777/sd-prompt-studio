@@ -15,6 +15,7 @@ import csv
 import sqlite3
 import sys
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -273,6 +274,42 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
                 if normalize_tag_name(tag) not in known:
                     errors.append(f"{sub}/{yf.name}: 存在しないタグ: {tag}")
     return errors
+
+
+# 本番ビルドの規模下限(spec: ロードマップ M1a DoD)。上流データの成長に耐えるよう下限のみ
+SCALE_FLOORS = {
+    "tags": 90_000,
+    "aliases": 20_000,
+    "translations": 90_000,
+}
+AXIS_FLOOR = 3_000  # axis 付きタグ数(--stats-db 指定時のみ検査)
+
+
+def _count(conn: sqlite3.Connection, table: str) -> int:
+    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608 - table 名は内部定数のみ
+
+
+def check_scale(conn: sqlite3.Connection, mini: bool) -> list[str]:
+    """規模検証。mini は「空でない」ことのみ、本番は下限閾値を確認する。"""
+    errors: list[str] = []
+    for table, floor in SCALE_FLOORS.items():
+        n = _count(conn, table)
+        minimum = 1 if mini else floor
+        if n < minimum:
+            errors.append(f"{table}: {n} 件(下限 {minimum})")
+    return errors
+
+
+def write_build_meta(conn: sqlite3.Connection, mini: bool) -> None:
+    rows = [
+        ("generated_at", datetime.now(timezone.utc).isoformat(timespec="seconds")),
+        ("mini", "1" if mini else "0"),
+        ("count_tags", str(_count(conn, "tags"))),
+        ("count_aliases", str(_count(conn, "aliases"))),
+        ("count_translations", str(_count(conn, "translations"))),
+    ]
+    conn.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", rows)
+    conn.commit()
 
 
 def main() -> int:

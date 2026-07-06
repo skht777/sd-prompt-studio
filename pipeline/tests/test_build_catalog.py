@@ -310,3 +310,21 @@ def test_seeds検証はmodelsを対象にしない(db_with_tags, tmp_path):
     _write_seed(tmp_path / "models", "x.yaml", "quality_tags: 'amazing quality'\n")
 
     assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_規模検証はミニカタログでは件数存在のみ確認する(db_full):
+    assert build_catalog.check_scale(db_full, mini=True) == []
+
+
+def test_規模検証は本番閾値を割るとエラーを返す(db_full):
+    errors = build_catalog.check_scale(db_full, mini=False)
+
+    # fixtures は20タグしかないため本番閾値(tags>=90000 等)に届かない
+    assert any("tags" in e for e in errors)
+
+
+def test_metaに件数と生成時刻が記録される(db_full):
+    build_catalog.write_build_meta(db_full, mini=True)
+
+    keys = {r[0] for r in db_full.execute("SELECT key FROM meta")}
+    assert {"generated_at", "mini", "count_tags", "count_aliases", "count_translations"} <= keys
