@@ -213,6 +213,37 @@ def import_axis(
     return conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
 
 
+def build_search_index(conn: sqlite3.Connection) -> int:
+    """contentless FTS5(trigram)を tags/translations/aliases から構築する。
+
+    - rowid = tags.rowid(M1b の検索はこの JOIN 規約に依存)
+    - aliases 列にはエイリアス名に加え、タグ名/エイリアスの「かな読み」
+      (romaji_to_hiragana による決定的変換)も併記する — かな検索対応
+    - 再実行時は全削除してから入れ直す(冪等)
+    """
+    conn.execute("INSERT INTO search_index(search_index) VALUES('delete-all')")
+    alias_map: dict[str, list[str]] = {}
+    for antecedent, consequent in conn.execute("SELECT antecedent, consequent FROM aliases"):
+        alias_map.setdefault(consequent, []).append(antecedent)
+    rows: list[tuple[int, str, str, str]] = []
+    for rowid, name, ja_norm in conn.execute(
+        "SELECT t.rowid, t.name, COALESCE(tr.ja_norm, '')"
+        " FROM tags t LEFT JOIN translations tr ON tr.tag = t.name"
+    ):
+        aliases = alias_map.get(name, [])
+        kana = [
+            k
+            for k in (romaji_to_hiragana(x.replace(" ", "")) for x in [name, *aliases])
+            if k
+        ]
+        rows.append((rowid, name, ja_norm, " ".join(aliases + kana)))
+    conn.executemany(
+        "INSERT INTO search_index(rowid, name, ja_norm, aliases) VALUES(?, ?, ?, ?)", rows
+    )
+    conn.commit()
+    return len(rows)
+
+
 def main() -> int:
     import argparse
     import sys

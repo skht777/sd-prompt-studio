@@ -233,3 +233,50 @@ def test_axis取り込みが失敗してもstatsはデタッチされる(db_with
     # デタッチ済みであれば同名の ATTACH が成功する
     db_with_tags.execute("ATTACH DATABASE ':memory:' AS stats")
     db_with_tags.execute("DETACH DATABASE stats")
+
+
+@pytest.fixture
+def db_full(db_with_tags):
+    build_catalog.import_translations(
+        db_with_tags, FIXTURES / "danbooru-jp.csv", FIXTURES / "danbooru-machine-jp.csv"
+    )
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+    build_catalog.build_search_index(db_with_tags)
+    return db_with_tags
+
+
+def _search(conn, query):
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT t.name FROM search_index s JOIN tags t ON t.rowid = s.rowid"
+            " WHERE search_index MATCH ? ORDER BY t.post_count DESC",
+            (query,),
+        )
+    ]
+
+
+def test_FTSでタグ名の部分一致検索ができる(db_full):
+    assert "school uniform" in _search(db_full, "unifo")
+
+
+def test_FTSで日本語正規化形の検索ができる(db_full):
+    # クエリ側も正規化してから MATCH する前提(M1b の Rust 側と同じ規約)
+    assert "serafuku" in _search(db_full, build_catalog.normalize_ja("セーラー"))
+
+
+def test_FTSでエイリアス経由の検索ができる(db_full):
+    assert "school uniform" in _search(db_full, "seifuku")
+
+
+def test_FTSでローマ字エイリアスのかな読みでも検索できる(db_full):
+    # seifuku エイリアスのかな展開「せいふく」が索引されている(codex レビュー指摘の対策)
+    assert "school uniform" in _search(db_full, "せいふく")
+
+
+def test_search_indexの再構築は重複しない(db_full):
+    build_catalog.build_search_index(db_full)
+
+    n_tags = db_full.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
+    n_index = db_full.execute("SELECT COUNT(*) FROM search_index").fetchone()[0]
+    assert n_index == n_tags
