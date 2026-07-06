@@ -182,3 +182,41 @@ def test_未知タグの翻訳は実際に除去される(db_with_tags, tmp_path
     assert db_with_tags.execute(
         "SELECT COUNT(*) FROM translations WHERE tag = 'nonexistent_tag'"
     ).fetchone()[0] == 0
+
+
+def test_axisはCSVから付与できる(db_with_tags):
+    n = build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+
+    assert n == 6
+    assert db_with_tags.execute(
+        "SELECT axis FROM tags WHERE name = 'school uniform'"
+    ).fetchone() == ("attire",)
+    assert db_with_tags.execute(
+        "SELECT axis FROM tags WHERE name = '1girl'"
+    ).fetchone() == (None,)
+
+
+def test_axisはstats_dbのaxis_mapからATTACHで付与できる(db_with_tags, tmp_path):
+    stats = tmp_path / "stats.db"
+    s = sqlite3.connect(stats)
+    s.execute("CREATE TABLE axis_map(tag_canon TEXT PRIMARY KEY, axis TEXT)")
+    s.executemany(
+        "INSERT INTO axis_map VALUES(?, ?)",
+        [("smile", "expression"), ("classroom", "location"), ("unknown tag", "location")],
+    )
+    s.commit()
+    s.close()
+
+    n = build_catalog.import_axis(db_with_tags, stats_db=stats, axis_csv=None)
+
+    assert n == 2  # unknown tag は tags に無いので付与されない
+    assert db_with_tags.execute(
+        "SELECT axis FROM tags WHERE name = 'classroom'"
+    ).fetchone() == ("location",)
+
+
+def test_axis入力なしは警告して0件(db_with_tags, capsys):
+    n = build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=None)
+
+    assert n == 0
+    assert "縮退ビルド" in capsys.readouterr().err

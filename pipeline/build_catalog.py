@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import sqlite3
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -179,6 +180,35 @@ def import_translations(
     )
     conn.commit()
     return conn.execute("SELECT COUNT(*) FROM translations").fetchone()[0]
+
+
+def import_axis(
+    conn: sqlite3.Connection, stats_db: Path | None, axis_csv: Path | None
+) -> int:
+    """9軸分類を tags.axis に付与する。
+
+    - axis_csv(mini 用): tag_canon,axis の2列 CSV
+    - stats_db: axis_map(tag_canon, axis, …)を ATTACH して UPDATE
+    - どちらも無い場合は警告のみ(公開ソースだけの縮退ビルド)
+    """
+    if axis_csv is not None:
+        with axis_csv.open(encoding="utf-8", newline="") as f:
+            pairs = [(row[1].strip(), row[0].strip()) for row in csv.reader(f) if len(row) >= 2]
+        conn.executemany("UPDATE tags SET axis = ? WHERE name = ?", pairs)
+    elif stats_db is not None:
+        conn.execute("ATTACH DATABASE ? AS stats", (str(stats_db),))
+        conn.execute(
+            "UPDATE tags SET axis = ("
+            "  SELECT axis FROM stats.axis_map WHERE tag_canon = tags.name"
+            ") WHERE name IN (SELECT tag_canon FROM stats.axis_map)"
+        )
+        conn.commit()
+        conn.execute("DETACH DATABASE stats")
+    else:
+        print("警告: --stats-db 未指定のため axis なしの縮退ビルドです", file=sys.stderr)
+        return 0
+    conn.commit()
+    return conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
 
 
 def main() -> int:
