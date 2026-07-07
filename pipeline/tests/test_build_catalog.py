@@ -321,17 +321,11 @@ def test_seeds検証はmodelsを対象にしない(db_with_tags, tmp_path):
     assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
 
 
-def test_validate_seedsはslots_subjectの未知タグを検出する(tmp_path):
-    conn = sqlite3.connect(":memory:")
-    build_catalog.init_db(conn)
-    conn.execute(
-        "INSERT INTO tags(name, category, post_count, deprecated) VALUES ('1girl', 0, 1, 0)"
-    )
-    conn.commit()
+def test_validate_seedsはslots_subjectの未知タグを検出する(db_with_tags, tmp_path):
     _write_seed(tmp_path / "slots", "subject.yaml", "tags: [1girl, no_such_subject_tag]\n")
     # rating はカタログ外語彙のため突合されない(存在しない語でもエラーにならない)
     _write_seed(tmp_path / "slots", "rating.yaml", "tags: [general]\n")
-    errors = build_catalog.validate_seeds(conn, tmp_path)
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
     assert any("no_such_subject_tag" in e for e in errors)
     assert not any("rating" in e for e in errors)
 
