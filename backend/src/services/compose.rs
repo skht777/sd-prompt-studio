@@ -619,6 +619,33 @@ mod tests {
     }
 
     #[test]
+    fn chunksが75トークンちょうどで単一チャンクになる() {
+        // compose は正準名単位で横断重複除去するため、境界値検証には同一名の水増しではなく
+        // 実際に異なる正準名を持つタグを並べる必要がある("looking at viewer N" で数字部分を
+        // ユニーク化)。13個(添字0-12)+ "1girl" + 品質タグ(tail)で合計75トークンちょうど(実測)
+        let mut tags: Vec<SlotTagIn> = (0..13)
+            .map(|i| tag(&format!("looking at viewer {i}")))
+            .collect();
+        tags.push(tag("1girl"));
+        let s = slots(&[("framing", tags)]);
+        let out = compose_tail(&s);
+        assert_eq!(out.tokens.total, 75);
+        assert_eq!(out.tokens.chunks, vec![75]);
+    }
+
+    #[test]
+    fn chunksは75トークンで機械的に分割する() {
+        // 14個(添字0-13)のユニークタグ + 品質タグ(tail)で75を跨ぎ [75, 3] に分割される(実測)
+        let tags: Vec<SlotTagIn> = (0..14)
+            .map(|i| tag(&format!("looking at viewer {i}")))
+            .collect();
+        let s = slots(&[("framing", tags)]);
+        let out = compose_tail(&s);
+        assert_eq!(out.tokens.total, 78);
+        assert_eq!(out.tokens.chunks, vec![75, 3]);
+    }
+
+    #[test]
     fn 重みストリッパーは括弧と重みを剥がしエスケープとコロン語を保存する() {
         assert_eq!(
             strip_weight_syntax("lowres, (worst quality, bad quality:1.2)"),
