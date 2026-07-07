@@ -17,5 +17,17 @@ catalog.sqlite をオフライン生成するデータパイプライン(spec-ar
 ## 実行
 
 ```bash
-python3 build_catalog.py --out ../data/catalog.sqlite
+pip install -r requirements.txt
+
+# 本番ビルド(初回はネットワークから公開ソースを取得し cache/ に保存)
+python3 build_catalog.py --out ../data/catalog.sqlite --stats-db "$STATS_DB"
+
+# ミニカタログ(fixtures から決定論生成。e2e/CI 用)
+python3 build_catalog.py --mini --out ../e2e/fixtures/catalog-mini.sqlite
+
+# テスト
+python3 -m pytest tests/ -v
 ```
+
+`$STATS_DB` は axis_map を持つローカル DB のパス(CLAUDE.local.md 参照)。
+省略時は axis なしの縮退ビルドになる。

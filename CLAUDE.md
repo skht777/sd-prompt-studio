@@ -39,6 +39,10 @@ cd frontend && npm run typecheck
 cd frontend && npm test                 # vitest
 cd frontend && npm run build            # tsc -b && vite build
 
+# データパイプライン (catalog.sqlite 生成)
+cd pipeline && python3 -m pytest tests/ -v
+cd pipeline && python3 build_catalog.py --mini --out /tmp/catalog-mini.sqlite
+
 # E2E (backend/frontend を専用ポート 8801/5874 で自動起動)
 npm run test:e2e
 
