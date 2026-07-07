@@ -338,7 +338,7 @@ Expected: FAIL(`^_^` → `^ ^` になる)
 `normalize_query` の per-char `'_' => ' '` 変換を削除し、文字列全体での判定に変更:
 
 ```rust
-/// 検索クエリを正規化する: NFKC → 小文字 → カタカナ→ひらがな → `_`→スペース → trim
+/// 検索クエリを正規化する: NFKC → 小文字 → カタカナ→ひらがな → `_`→スペース(顔文字は保持)→ trim
 /// (pipeline の `normalize_ja` / `normalize_tag_name` と整合する検索側の規約)
 #[must_use]
 pub fn normalize_query(raw: &str) -> String {
@@ -365,13 +365,16 @@ fn fold_underscores(s: &str) -> String {
 }
 ```
 
+あわせて `backend/src/services/catalog.rs` の既存テスト `顔文字クエリでも構文エラーにならない` 内の
+陳腐化するコメント(「^_^ は正規化で "^ ^"(3文字)になり…」)を実態(`^_^` のまま FTS に渡る)へ更新する。
+
 Run: `cd backend && cargo test`
 Expected: 全 PASS(`school_uniform` 等の既存ケース・M1b 検索テスト・compose 既知ベクタは無修正で PASS。`顔文字クエリでも構文エラーにならない` は「エラーにならない」ことのみの検証のため影響なし)
 
 - [ ] **Step 3: (a) をコミット**
 
 ```bash
-git add backend/src/services/query_norm.rs
+git add backend/src/services/query_norm.rs backend/src/services/catalog.rs
 git commit -m "fix(catalog): 顔文字タグの正規化をpipeline規約に整合(^_^を保持) [M2b]"
 ```
 
@@ -687,6 +690,22 @@ mod tests {
     }
 
     #[test]
+    fn 辞書値は正準形へ正規化される() {
+        // 判定は正準名どうしのため、underscore・大文字の混入は load 時に吸収する
+        let dir = tempfile::tempdir().unwrap();
+        for name in RULE_FILES {
+            std::fs::copy(rules_dir().join(name), dir.path().join(name)).unwrap();
+        }
+        std::fs::write(
+            dir.path().join("dialect-mix.yaml"),
+            "rule: dialect-mix\nseverity: error\nparams:\n  applies_to_arch: [illustrious]\n  markers: [Score_9]\n",
+        )
+        .unwrap();
+        let rules = RuleSet::load(dir.path()).unwrap();
+        assert_eq!(rules.dialect_mix.markers, ["score 9"]);
+    }
+
+    #[test]
     fn ruleフィールドとファイル名の不一致はエラー() {
         let dir = tempfile::tempdir().unwrap();
         for name in RULE_FILES {
@@ -866,6 +885,12 @@ struct QualityPositionParams {
     vocab: Vec<String>,
 }
 
+/// 辞書値を検索側の正準形へ揃える(underscore・大文字・全角の混入を吸収)。
+/// 判定は正準名どうしで行うため、辞書側の表記ゆれは「静かな不発火」につながる — load 時に吸収する
+fn norm(s: &str) -> String {
+    crate::services::query_norm::normalize_query(s)
+}
+
 fn load_rule<P: DeserializeOwned + Default>(
     dir: &Path,
     file: &str,
@@ -920,16 +945,24 @@ impl RuleSet {
             escape: RuleMeta { severity: escape },
             conflict: ConflictRule {
                 severity: conflict_sev,
-                pairs: conflict.pairs,
+                pairs: conflict
+                    .pairs
+                    .into_iter()
+                    .map(|(a, b)| (norm(&a), norm(&b)))
+                    .collect(),
             },
             dialect_mix: DialectRule {
                 severity: dialect_sev,
                 applies_to_arch: dialect.applies_to_arch,
-                markers: dialect.markers,
+                markers: dialect.markers.iter().map(|m| norm(m)).collect(),
             },
             negative_form: NegativeFormRule {
                 severity: nf_sev,
-                replacements: nf.replacements,
+                replacements: nf
+                    .replacements
+                    .into_iter()
+                    .map(|(k, v)| (norm(&k), norm(&v)))
+                    .collect(),
             },
             neg_overload: NegOverloadRule {
                 severity: no_sev,
@@ -941,7 +974,7 @@ impl RuleSet {
             },
             quality_position: QualityPositionRule {
                 severity: qp_sev,
-                vocab: qp.vocab,
+                vocab: qp.vocab.iter().map(|v| norm(v)).collect(),
             },
         })
     }
@@ -1428,7 +1461,10 @@ mod tests {
         quality_tags: "masterpiece, best quality".into(),
         quality_position: QualityPosition::Tail,
         negative_preset: "lowres, bad anatomy".into(),
-        year_tags: vec![],
+        year_tags: ["newest", "recent", "mid", "early", "oldest"]
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
         gen_params: GenParams {
             cfg: "4".into(),
             steps: "28".into(),
@@ -2061,6 +2097,7 @@ git commit -m "feat(validate): 検証骨格とトークン系3ルール+compose�
     #[case::負例_語彙内は発火しない("smile", false)]
     #[case::負例_ratingシードは除外("general", false)]
     #[case::負例_品質語彙は除外("masterpiece", false)]
+    #[case::負例_year_tagsは除外("oldest", false)]
     #[case::負例_顔文字は正規化で壊れず語彙に一致("^_^", false)]
     fn unknown_tagはカタログ非実在タグを検出する(#[case] name: &str, #[case] fires: bool) {
         let b = board(&[("appearance", name, None)]);
@@ -2231,8 +2268,9 @@ fn check_dialect_mix(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mu
     });
 }
 
-// unknown-tag: catalog 語彙に存在しない正準名。静的シード(subject/rating)と品質語彙は
-// カタログ外だが学習済みの語のため除外する(M2 設計 §6)。
+// unknown-tag: catalog 語彙に存在しない正準名。静的シード(subject/rating)・品質語彙・
+// プリセットの year_tags は「カタログ外だが学習済みの語」のため除外する(M2 設計 §6。
+// year 系・品質系タグは pipeline の除外分類で catalog に入らないことを実カタログで確認済み)。
 // catalog 縮退時(語彙が空)は全タグ未知の誤爆になるため発火しない
 fn check_unknown_tag(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
     if ctx.vocabulary.names.is_empty() {
@@ -2245,6 +2283,7 @@ fn check_unknown_tag(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mu
         .chain(&ctx.seeds.rating)
         .chain(&board.quality)
         .chain(&ctx.rules.quality_position.vocab)
+        .chain(&ctx.preset.year_tags)
         .map(String::as_str)
         .collect();
     let mut reported: HashSet<&str> = HashSet::new();
@@ -2713,6 +2752,18 @@ mod tests {
     }
 
     #[test]
+    fn 括弧内のBREAKは重みグループを壊さない() {
+        // 深度0の BREAK のみ区切り。括弧内はグループ剥がし後の再分割で両タグに重みが配られる
+        assert_eq!(
+            raws("(smile BREAK happy:1.2)"),
+            [
+                ("smile".to_string(), Some(1.2)),
+                ("happy".to_string(), Some(1.2)),
+            ]
+        );
+    }
+
+    #[test]
     fn 部分括弧のセグメントは分割せずrawのまま保持する() {
         // 全体を包まない括弧(リテラル or 強調が曖昧)は名前解決フェーズ(Task 11)が扱う
         assert_eq!(
@@ -2813,12 +2864,35 @@ fn split_top_level(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// 単語として独立した BREAK(A1111 のチャンク区切り。大文字固定)で分割する
+/// 単語として独立した BREAK(A1111 のチャンク区切り。大文字固定)を**深度 0 でのみ**
+/// 区切りとして扱う(括弧内の BREAK は重みグループを壊さないよう保持し、
+/// グループ剥がし後の再分割で処理される)
 fn split_on_break(part: &str) -> Vec<String> {
-    format!(" {part} ")
-        .split(" BREAK ")
-        .map(ToString::to_string)
-        .collect()
+    let mut groups: Vec<Vec<&str>> = vec![Vec::new()];
+    let mut depth = 0i32;
+    for word in part.split(' ') {
+        if word == "BREAK" && depth == 0 {
+            groups.push(Vec::new());
+            continue;
+        }
+        let mut escaped = false;
+        for c in word.chars() {
+            if escaped {
+                escaped = false;
+            } else {
+                match c {
+                    '\\' => escaped = true,
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+            }
+        }
+        if let Some(last) = groups.last_mut() {
+            last.push(word);
+        }
+    }
+    groups.iter().map(|g| g.join(" ")).collect()
 }
 
 /// 1 セグメントをパースする。mul は外側から継承した重み係数
@@ -2933,8 +3007,9 @@ catalog のバッチ照会 `lookup_axes` を追加し、decompose の名前解�
 **Interfaces:**
 - Produces:
   - `catalog::TagRouteInfo { pub axis: Option<String>, pub category: i64 }`、`Catalog::lookup_axes(&self, names: &[String]) -> Result<HashMap<String, TagRouteInfo>, CatalogError>`
-  - `decompose::{SlotTagOut { name, weight? }, DecomposeOutcome { slots: BTreeMap<String, Vec<SlotTagOut>>, notes: Vec<String> }, DecomposeContext<'a> { preset, aliases, seeds }, pub fn decompose(text, catalog, ctx) -> Result<DecomposeOutcome, CatalogError>}`
-  - API: `POST /api/decompose {text, model}` → `{slots: {axis: [{name, weight?}]}, notes: [string]}`(slots の name は**正準名**)。400 `unknown-model` / 503 `catalog-unavailable`(catalog 不在)
+  - `decompose::{SlotTagOut { name, weight? }, DecomposeOutcome { slots: BTreeMap<String, Vec<SlotTagOut>>, notes: Vec<String>, warnings: Vec<Warning> }, DecomposeContext<'a> { preset, aliases, seeds, rules }, pub fn decompose(text, catalog, ctx) -> Result<DecomposeOutcome, CatalogError>}`
+  - **escape ルールは構造化 Warning として返す**(spec §6「自動修正しつつ warning で通知」/ `rules.escape.severity` を使用 — escape.yaml を死に設定にしない)。fix は None(自動修正済みのため)。lora スキップ・品質除去は従来通り notes(string)
+  - API: `POST /api/decompose {text, model}` → `{slots: {axis: [{name, weight?}]}, notes: [string], warnings: [Warning]}`(slots の name は**正準名**)。400 `unknown-model` / 503 `catalog-unavailable`(catalog 不在)
 
 - [ ] **Step 1: test_support の fixture に括弧タグを追加**
 
@@ -3086,6 +3161,10 @@ Expected: PASS
         let aliases = catalog.load_aliases().unwrap();
         let preset = test_preset();
         let seeds = real_slot_seeds();
+        let rules = crate::services::rules::RuleSet::load(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds/rules"),
+        )
+        .unwrap();
         decompose(
             text,
             &catalog,
@@ -3093,6 +3172,7 @@ Expected: PASS
                 preset: &preset,
                 aliases: &aliases,
                 seeds: &seeds,
+                rules: &rules,
             },
         )
         .unwrap()
@@ -3146,26 +3226,30 @@ Expected: PASS
     }
 
     #[test]
-    fn 未エスケープ括弧はカタログ実在時のみリテラル復元してnotesで通知する() {
-        // "watercolor (medium)" はカタログに実在 → リテラル解釈 + escape 通知(M2 設計 §6)
+    fn 未エスケープ括弧はカタログ実在時のみリテラル復元しescape警告で通知する() {
+        // "watercolor (medium)" はカタログに実在 → リテラル解釈 + escape 警告(spec §6 正例)
         let out = run("watercolor (medium)");
         assert_eq!(slot_names(&out, "other"), ["watercolor (medium)"]);
-        assert!(out.notes.iter().any(|n| n.contains("未エスケープ")));
+        let w = out.warnings.iter().find(|w| w.rule == "escape").unwrap();
+        assert_eq!(w.targets[0].axis, "other");
+        assert_eq!(w.targets[0].tag, "watercolor (medium)");
+        // 取り込み時に自動修正済みのため fix は持たない
+        assert!(w.fix.is_none());
     }
 
     #[test]
     fn 未エスケープ括弧がカタログに無ければ強調構文として剥がす() {
-        // A1111 の実機挙動に忠実: (bar) は強調としてタグ名から消える
+        // A1111 の実機挙動に忠実: (bar) は強調としてタグ名から消える(spec §6 負例)
         let out = run("foo (bar)");
         assert_eq!(slot_names(&out, "other"), ["foo bar"]);
-        assert!(!out.notes.iter().any(|n| n.contains("未エスケープ")));
+        assert!(out.warnings.is_empty());
     }
 
     #[test]
-    fn エスケープ済み括弧はそのままリテラルとして扱いnotesを出さない() {
+    fn エスケープ済み括弧はそのままリテラルとして扱い警告を出さない() {
         let out = run("watercolor \\(medium\\)");
         assert_eq!(slot_names(&out, "other"), ["watercolor (medium)"]);
-        assert!(!out.notes.iter().any(|n| n.contains("未エスケープ")));
+        assert!(out.warnings.is_empty());
     }
 
     /// frontend/tests/utils/slotRouting.test.ts の突合ケースと同一の表。
@@ -3208,7 +3292,9 @@ use serde::Serialize;
 
 use crate::services::catalog::{Catalog, CatalogError, TagRouteInfo};
 use crate::services::presets::{ModelPreset, SlotSeeds};
+use crate::services::rules::RuleSet;
 use crate::services::tag_text::{canonical_name, split_tags, strip_weight_syntax};
+use crate::services::validate::{Warning, WarningTarget};
 
 /// 取り込み結果のタグ(name は正準名)
 #[derive(Debug, Serialize)]
@@ -3219,16 +3305,20 @@ pub struct SlotTagOut {
 }
 
 /// decompose の結果。BTreeMap で軸の出力順を決定論化する
+/// - notes: 情報通知(lora スキップ・品質除去)
+/// - warnings: escape ルール(spec §6 の検出面 — 自動修正しつつ構造化 Warning で通知、fix なし)
 #[derive(Debug, Serialize)]
 pub struct DecomposeOutcome {
     pub slots: BTreeMap<String, Vec<SlotTagOut>>,
     pub notes: Vec<String>,
+    pub warnings: Vec<Warning>,
 }
 
 pub struct DecomposeContext<'a> {
     pub preset: &'a ModelPreset,
     pub aliases: &'a HashMap<String, String>,
     pub seeds: &'a SlotSeeds,
+    pub rules: &'a RuleSet,
 }
 
 /// プロンプト文字列をスロット構造へ逆分解する(catalog 照会を伴う — ルーターは
@@ -3275,19 +3365,16 @@ pub fn decompose(
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut slots: BTreeMap<String, Vec<SlotTagOut>> = BTreeMap::new();
+    let mut warnings: Vec<Warning> = Vec::new();
     for c in candidates {
         // 未エスケープ括弧: リテラルとしてカタログに実在する場合のみ括弧込みのタグと解釈
         // (escape ルールの検出面。それ以外は A1111 同様に強調構文として剥がす)
-        let name = if !c.ambiguous {
-            c.literal
+        let (name, escape_restored) = if !c.ambiguous {
+            (c.literal, false)
         } else if lookup.contains_key(&c.literal) {
-            notes.push(format!(
-                "未エスケープの括弧をタグ名として解釈しました: {}(\\( エスケープを推奨)",
-                c.literal
-            ));
-            c.literal
+            (c.literal, true)
         } else {
-            c.stripped
+            (c.stripped, false)
         };
         if name.is_empty() || !seen.insert(name.clone()) {
             continue;
@@ -3297,6 +3384,22 @@ pub fn decompose(
             continue;
         }
         let axis = route_slot(ctx.seeds, &name, lookup.get(&name));
+        if escape_restored {
+            // escape ルール(spec-product §3.4): 取り込み時に自動修正しつつ警告で通知。
+            // 修正は適用済みのため fix は持たない
+            warnings.push(Warning {
+                rule: "escape".to_string(),
+                severity: ctx.rules.escape.severity,
+                message: format!(
+                    "未エスケープの括弧をタグ名として解釈しました: {name}(\\( エスケープを推奨)"
+                ),
+                targets: vec![WarningTarget {
+                    axis: axis.to_string(),
+                    tag: name.clone(),
+                }],
+                fix: None,
+            });
+        }
         slots
             .entry(axis.to_string())
             .or_default()
@@ -3305,7 +3408,11 @@ pub fn decompose(
                 weight: c.weight,
             });
     }
-    Ok(DecomposeOutcome { slots, notes })
+    Ok(DecomposeOutcome {
+        slots,
+        notes,
+        warnings,
+    })
 }
 
 /// カタログの axis/category からスロット軸を決める。
@@ -3336,7 +3443,8 @@ fn route_slot(seeds: &SlotSeeds, name: &str, info: Option<&TagRouteInfo>) -> &'s
         Some("framing") => "framing",
         Some("location") => "location",
         Some("time_weather") => "time_weather",
-        Some("other_content") | _ => "other",
+        // other_content(カタログ側の名称)・軸未分類は other へ
+        _ => "other",
     }
 }
 
@@ -3377,7 +3485,6 @@ fn has_unescaped_paren(raw: &str) -> bool {
 }
 ```
 
-注意: `Some("other_content") | _ => "other"` が clippy(`wildcard_in_or_patterns`)に弾かれる場合は `_ => "other"` のみにし、直前に other_content のコメントを残す。
 
 - [ ] **Step 6: ルーターの失敗するテストを書く**
 
@@ -3420,6 +3527,7 @@ async fn handle(State(state): State<AppState>, Json(req): Json<DecomposeRequest>
     let catalog = state.catalog.clone();
     let aliases = state.aliases.clone();
     let seeds = state.slot_seeds.clone();
+    let rules = state.rules.clone();
     let result = tokio::task::spawn_blocking(move || {
         decompose(
             &req.text,
@@ -3428,6 +3536,7 @@ async fn handle(State(state): State<AppState>, Json(req): Json<DecomposeRequest>
                 preset: &preset,
                 aliases: &aliases,
                 seeds: &seeds,
+                rules: &rules,
             },
         )
     })
@@ -3502,6 +3611,8 @@ mod tests {
                 .iter()
                 .any(|n| n.as_str().unwrap().contains("品質タグ"))
         );
+        // escape 警告なしのケースでも warnings フィールドは常に配列で返る
+        assert!(json["warnings"].as_array().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -3541,13 +3652,14 @@ user.sqlite を新設する(スキーマは M2 設計 §8 で凍結)。`--user-d
 - Create: `backend/src/services/user_db.rs` / `backend/src/services/recipes.rs`
 - Modify: `backend/src/services/mod.rs`(2 モジュール追加)
 - Modify: `backend/src/services/compose.rs`(`SlotTagIn` に Serialize 追加)
+- Modify: `backend/src/services/presets.rs`(`REQUIRED_SLOT_AXES` を pub 化 — slots 軸検証の正)
 - Modify: `backend/src/state.rs` / `backend/src/main.rs` / `backend/src/test_support.rs`
 - Modify: `Dockerfile`
 
 **Interfaces:**
 - Produces:
   - `user_db::{UserDb, UserDbError}`。`UserDb::init(path) -> Result<UserDb, UserDbError>`(親ディレクトリ作成+スキーマ適用)、`UserDb::open() -> Result<Connection, UserDbError>`(WAL)。`UserDb: Clone`
-  - `recipes::{RecipeError, RecipeInput { name, model, memo, slots: HashMap<String, Vec<SlotTagIn>> }, RecipeSummary { id, name, model, memo, created_at, updated_at }, Recipe { id, name, model, memo, slots: serde_json::Value, created_at, updated_at }}`
+  - `recipes::{RecipeError(NotFound/EmptyName/UnknownSlot/...), RecipeInput { name, model, memo, slots: HashMap<String, Vec<SlotTagIn>> }, RecipeSummary { id, name, model, memo, created_at, updated_at }, Recipe { id, name, model, memo, slots: serde_json::Value, created_at, updated_at }}`(slots の軸は 12 コンテンツ軸 + other + negative のみ受理 — quality/未知軸は UnknownSlot)
   - `recipes::{create(conn, &RecipeInput) -> Result<Recipe>, list(conn) -> Result<Vec<RecipeSummary>>, get(conn, id) -> Result<Recipe>, update(conn, id, &RecipeInput) -> Result<Recipe>, duplicate(conn, id) -> Result<Recipe>, delete(conn, id) -> Result<()>}`
   - `AppState.user_db: UserDb`
 
@@ -3621,7 +3733,27 @@ mod tests {
         assert_eq!(got.slots["expression"][0]["weight"], 0.8);
         // weight なしのタグは weight キー自体を持たない(1.0 の混入を防ぐ)
         assert!(got.slots["expression"][1].get("weight").is_none());
-        assert!(got.created_at.ends_with('Z'));
+        // ミリ秒精度の UTC ISO8601(同一秒更新でも一覧順が安定する)
+        assert!(got.created_at.ends_with('Z') && got.created_at.contains('.'));
+    }
+
+    #[test]
+    fn 未知のスロット軸を含むslotsはUnknownSlotエラー() {
+        let (_dir, db) = test_db();
+        let conn = db.open().unwrap();
+        let mut bad = input("x");
+        bad.slots = HashMap::from([("bogus".to_string(), vec![])]);
+        assert!(matches!(
+            create(&conn, &bad),
+            Err(RecipeError::UnknownSlot(axis)) if axis == "bogus"
+        ));
+        // quality はプリセット専任のため compose 同様に拒否する
+        let mut quality = input("y");
+        quality.slots = HashMap::from([("quality".to_string(), vec![])]);
+        assert!(matches!(
+            create(&conn, &quality),
+            Err(RecipeError::UnknownSlot(_))
+        ));
     }
 
     #[test]
@@ -3762,8 +3894,11 @@ impl UserDb {
 
     pub fn open(&self) -> Result<Connection, UserDbError> {
         let conn = Connection::open(&self.path).map_err(UserDbError::Open)?;
-        // WAL: 読み取りの並行性を確保する(backend-rust.md)
+        // WAL: 読み取りの並行性を確保する(backend-rust.md)。
+        // 書き込みどうしは直列化されるため、busy_timeout なしでは連打で即 SQLITE_BUSY になる
         conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(UserDbError::Open)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(UserDbError::Open)?;
         Ok(conn)
     }
@@ -3795,6 +3930,8 @@ pub enum RecipeError {
     NotFound(i64),
     #[error("レシピ名が空です")]
     EmptyName,
+    #[error("不明なスロット軸: {0}")]
+    UnknownSlot(String),
     #[error(transparent)]
     Db(#[from] rusqlite::Error),
     #[error(transparent)]
@@ -3839,8 +3976,8 @@ pub fn create(conn: &Connection, input: &RecipeInput) -> Result<Recipe, RecipeEr
     conn.execute(
         "INSERT INTO recipes(name, model, memo, slots_json, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4,
-                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         params![input.name, input.model, input.memo, slots_json],
     )?;
     get(conn, conn.last_insert_rowid())
@@ -3905,7 +4042,7 @@ pub fn update(conn: &Connection, id: i64, input: &RecipeInput) -> Result<Recipe,
     let n = conn.execute(
         "UPDATE recipes
          SET name = ?1, model = ?2, memo = ?3, slots_json = ?4,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = ?5",
         params![input.name, input.model, input.memo, slots_json, id],
     )?;
@@ -3921,8 +4058,8 @@ pub fn duplicate(conn: &Connection, id: i64) -> Result<Recipe, RecipeError> {
     conn.execute(
         "INSERT INTO recipes(name, model, memo, slots_json, created_at, updated_at)
          SELECT name || ' (コピー)', model, memo, slots_json,
-                strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-                strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          FROM recipes WHERE id = ?1",
         [src.id],
     )?;
@@ -3941,9 +4078,23 @@ fn validate_input(input: &RecipeInput) -> Result<(), RecipeError> {
     if input.name.trim().is_empty() {
         return Err(RecipeError::EmptyName);
     }
+    // 既知の軸のみ永続化する(開いたとき compose が unknown-slot にならないよう入口で弾く。
+    // quality はプリセット専任のため compose と同じく拒否)
+    for axis in input.slots.keys() {
+        let known = axis == "other"
+            || axis == "negative"
+            || REQUIRED_SLOT_AXES.contains(&axis.as_str());
+        if !known {
+            return Err(RecipeError::UnknownSlot(axis.clone()));
+        }
+    }
     Ok(())
 }
 ```
+
+recipes.rs の use 群に `use crate::services::presets::REQUIRED_SLOT_AXES;` を追加し、
+`backend/src/services/presets.rs` の `const REQUIRED_SLOT_AXES` を `pub const` に変更する
+(モジュール外から軸の正を参照するため。値・doc コメントは不変)。
 
 `services/mod.rs` に `pub mod recipes;` と `pub mod user_db;` を追加。
 
@@ -3983,12 +4134,19 @@ main.rs の Cli に追加:
         .expect("test user db"),
 ```
 
-Dockerfile の `ENV SEEDS_DIR=/app/seeds` の直後に追加:
+Dockerfile の `ENV SEEDS_DIR=/app/seeds` の直後に追加(**2 コミットに分ける**: CATALOG_PATH は既存の潜在バグ修正、USER_DB_PATH はレシピ機能の一部):
 
 ```dockerfile
 # WORKDIR /app からは既定値 ../data が /data に解決されてしまうため、両 DB とも明示する
 ENV CATALOG_PATH=/app/data/catalog.sqlite
 ENV USER_DB_PATH=/app/data/user.sqlite
+```
+
+CATALOG_PATH の行を先にコミットする:
+
+```bash
+git add Dockerfile
+git commit -m "fix(docker): CATALOG_PATHのENV明示(既定値がWORKDIR相対で/dataに解決される) [M2b]"
 ```
 
 - [ ] **Step 6: 全テスト・lint 確認**
@@ -4021,7 +4179,7 @@ CRUD + 複製の 6 エンドポイント。全ハンドラで spawn_blocking(rus
   - `PUT /api/recipes/{id}` → 200 Recipe / 404
   - `POST /api/recipes/{id}/duplicate` → 200 Recipe / 404
   - `DELETE /api/recipes/{id}` → 204 / 404
-  - 名前が空 → 400 `invalid-recipe`
+  - 名前が空・未知のスロット軸 → 400 `invalid-recipe`
 
 - [ ] **Step 1: 失敗するテストを書く**
 
@@ -4136,6 +4294,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn 未知のスロット軸を含むレシピは400を返す() {
+        let cat = build_test_catalog();
+        let app = crate::bootstrap::build_app(test_state(&cat));
+        let mut body = recipe_body("x");
+        body["slots"] = serde_json::json!({"bogus": [{"name": "y"}]});
+        let (status, err) = send(&app, "POST", "/api/recipes", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(err["code"], "invalid-recipe");
+    }
+
+    #[tokio::test]
     async fn 存在しないidは404を返す() {
         let cat = build_test_catalog();
         let app = crate::bootstrap::build_app(test_state(&cat));
@@ -4199,7 +4368,7 @@ fn recipe_error(e: &RecipeError) -> Response {
         RecipeError::NotFound(_) => {
             error_response(StatusCode::NOT_FOUND, "recipe-not-found", &e.to_string())
         }
-        RecipeError::EmptyName => {
+        RecipeError::EmptyName | RecipeError::UnknownSlot(_) => {
             error_response(StatusCode::BAD_REQUEST, "invalid-recipe", &e.to_string())
         }
         _ => error_response(
@@ -4401,10 +4570,16 @@ export function isSlotAxis(value: string): value is SlotAxis {
 
   it("dismissWarningはキーを蓄積しprofileの初期値はa1111", () => {
     expect(useSlotStore.getState().profile).toBe("a1111");
-    useSlotStore.getState().setProfile("truncate");
-    expect(useSlotStore.getState().profile).toBe("truncate");
     useSlotStore.getState().dismissWarning("unknown-tag|style:foo");
     expect(useSlotStore.getState().dismissed).toContain("unknown-tag|style:foo");
+  });
+
+  it("profileの切替はdismissedをリセットする", () => {
+    useSlotStore.getState().dismissWarning("unknown-tag|style:foo");
+    // severity が profile で変わり得るため、切替時に無視状態をリセットする
+    useSlotStore.getState().setProfile("truncate");
+    expect(useSlotStore.getState().profile).toBe("truncate");
+    expect(useSlotStore.getState().dismissed).toEqual([]);
   });
 ```
 
@@ -4448,7 +4623,8 @@ function normalizeTags(tags: SlotTag[]): SlotTag[] {
   replaceSlot: (axis, tags) =>
     set((s) => ({ slots: { ...s.slots, [axis]: normalizeTags(tags) } })),
   profile: "a1111",
-  setProfile: (profile) => set({ profile }),
+  // profile 切替で warning の severity が変わり得るため、無視状態はリセットする
+  setProfile: (profile) => set({ profile, dismissed: [] }),
   dismissed: [],
   dismissWarning: (key) => set((s) => ({ dismissed: [...s.dismissed, key] })),
   // decompose / レシピ読込の一括反映。未指定の軸は空へ戻す(全置換)
@@ -4918,6 +5094,14 @@ const DECOMPOSE_RESULT = {
     expression: [{ name: "smile", weight: 0.8 }],
   },
   notes: ["品質タグを除去しました(プリセットが自動付与): masterpiece"],
+  warnings: [
+    {
+      rule: "escape",
+      severity: "warning",
+      message: "未エスケープの括弧をタグ名として解釈しました: watercolor (medium)(\\( エスケープを推奨)",
+      targets: [{ axis: "other", tag: "watercolor (medium)" }],
+    },
+  ],
 };
 
 function renderModal(onClose = () => {}) {
@@ -4949,6 +5133,8 @@ describe("ImportModal", () => {
 
     expect(await screen.findByText("スロットへ反映しました")).toBeInTheDocument();
     expect(screen.getByText(/品質タグを除去しました/u)).toBeInTheDocument();
+    // escape 警告(自動修正済み)も表示される
+    expect(screen.getByText(/未エスケープの括弧/u)).toBeInTheDocument();
     const slots = useSlotStore.getState().slots;
     expect(slots.subject).toEqual([{ name: "1girl" }]);
     expect(slots.expression).toEqual([{ name: "smile", weight: 0.8 }]);
@@ -4986,10 +5172,13 @@ Expected: FAIL
 
 ```ts
 // backend routers/decompose.rs のリクエスト/レスポンスと対応
+import type { ComposeWarning } from "../../types/validate";
 
 export interface DecomposeResult {
   slots: Record<string, { name: string; weight?: number }[]>;
   notes: string[];
+  // escape ルール(取り込み時に自動修正済み・fix なし)の通知
+  warnings: ComposeWarning[];
 }
 
 export async function fetchDecompose(model: string, text: string): Promise<DecomposeResult> {
@@ -5050,6 +5239,13 @@ export function ImportModal({ onClose }: ImportModalProps) {
         {decompose.isSuccess && (
           <div className="mt-2 text-xs text-muted">
             <p className="text-ok">スロットへ反映しました</p>
+            {decompose.data.warnings.length > 0 && (
+              <ul className="mt-1 list-inside list-disc text-warn">
+                {decompose.data.warnings.map((w) => (
+                  <li key={w.message}>{w.message}</li>
+                ))}
+              </ul>
+            )}
             {decompose.data.notes.length > 0 && (
               <ul className="mt-1 list-inside list-disc">
                 {decompose.data.notes.map((n) => (
@@ -5125,7 +5321,7 @@ git commit -m "feat(builder): decomposeインポートモーダル [M2b]"
 - Produces:
   - `types/recipes.ts`: `RecipeSummary { id, name, model, memo, created_at, updated_at }` / `Recipe extends RecipeSummary { slots }` / `RecipeInput { name, model, memo, slots }`
   - `hooks/api/recipes.ts`: `recipesListOptions()` / `fetchRecipe(id)` / `createRecipe(input)` / `updateRecipe(id, input)` / `duplicateRecipe(id)` / `deleteRecipe(id)`
-  - `slotStore`: `recipeId: number | null` / `recipeName: string | null` / `savedSnapshot: string | null` / `markSaved(id, name)`(現在の modelId+slots からスナップショット記録)
+  - `slotStore`: `recipeId: number | null` / `recipeName: string | null` / `recipeMemo: string` / `savedSnapshot: string | null` / `markSaved(id, name, memo)`(現在の modelId+slots からスナップショット記録。memo は上書き保存時に既存値を消さないため保持する)
   - `recipeSnapshot(modelId, slots)`(dirty 判定用、slotStore からエクスポート)
   - `RecipeControls` は Task 18 の `RecipeListModal` を開くボタンも持つ(Task 17 時点ではプレースホルダではなく**ボタン自体を出さない** — Task 18 で追加)
 
@@ -5138,10 +5334,11 @@ git commit -m "feat(builder): decomposeインポートモーダル [M2b]"
     const s1 = useSlotStore.getState();
     expect(recipeSnapshot(s1.modelId, s1.slots)).not.toBe(s1.savedSnapshot);
 
-    useSlotStore.getState().markSaved(1, "学園もの");
+    useSlotStore.getState().markSaved(1, "学園もの", "大事なメモ");
     const s2 = useSlotStore.getState();
     expect(s2.recipeId).toBe(1);
     expect(s2.recipeName).toBe("学園もの");
+    expect(s2.recipeMemo).toBe("大事なメモ");
     expect(recipeSnapshot(s2.modelId, s2.slots)).toBe(s2.savedSnapshot);
 
     // 変更すると snapshot と一致しなくなる(= dirty)
@@ -5163,8 +5360,9 @@ Expected: FAIL
 ```ts
   recipeId: number | null;
   recipeName: string | null;
+  recipeMemo: string;
   savedSnapshot: string | null;
-  markSaved: (id: number, name: string) => void;
+  markSaved: (id: number, name: string, memo: string) => void;
 ```
 
 実装:
@@ -5184,11 +5382,14 @@ export function recipeSnapshot(
 ```ts
   recipeId: null,
   recipeName: null,
+  // 開いているレシピの memo(保存モーダルの初期値。上書き保存で memo を消さないための保持)
+  recipeMemo: "",
   savedSnapshot: null,
-  markSaved: (id, name) =>
+  markSaved: (id, name, memo) =>
     set((s) => ({
       recipeId: id,
       recipeName: name,
+      recipeMemo: memo,
       savedSnapshot: recipeSnapshot(s.modelId, s.slots),
     })),
 ```
@@ -5320,6 +5521,7 @@ describe("RecipeControls", () => {
       modelId: "noobai-xl-vpred",
       recipeId: null,
       recipeName: null,
+      recipeMemo: "",
       savedSnapshot: null,
     });
   });
@@ -5360,7 +5562,7 @@ describe("RecipeControls", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     useSlotStore.getState().addTag("expression", "smile");
-    useSlotStore.getState().markSaved(1, "学園もの");
+    useSlotStore.getState().markSaved(1, "学園もの", "大事なメモ");
     renderControls();
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
@@ -5371,6 +5573,9 @@ describe("RecipeControls", () => {
     });
     expect(String(fetchMock.mock.calls[0][0])).toBe("/api/recipes/1");
     expect(fetchMock.mock.calls[0][1]?.method).toBe("PUT");
+    // 開いているレシピの memo が初期値として引き継がれ、上書きで消えない
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.memo).toBe("大事なメモ");
   });
 
   it("名前が空のままでは保存できない", () => {
@@ -5444,9 +5649,11 @@ function RecipeSaveModal({ onClose }: RecipeSaveModalProps) {
   const slots = useSlotStore((s) => s.slots);
   const recipeId = useSlotStore((s) => s.recipeId);
   const recipeName = useSlotStore((s) => s.recipeName);
+  const recipeMemo = useSlotStore((s) => s.recipeMemo);
   const markSaved = useSlotStore((s) => s.markSaved);
   const [name, setName] = useState(recipeName ?? "");
-  const [memo, setMemo] = useState("");
+  // 開いているレシピの memo を初期値にする(空で初期化すると上書き保存で memo が消える)
+  const [memo, setMemo] = useState(recipeMemo);
   const queryClient = useQueryClient();
   const save = useMutation({
     mutationFn: () => {
@@ -5459,7 +5666,7 @@ function RecipeSaveModal({ onClose }: RecipeSaveModalProps) {
       return recipeId === null ? createRecipe(input) : updateRecipe(recipeId, input);
     },
     onSuccess: (saved) => {
-      markSaved(saved.id, saved.name);
+      markSaved(saved.id, saved.name, saved.memo);
       queryClient.invalidateQueries({ queryKey: ["recipes"] });
       onClose();
     },
@@ -5596,6 +5803,7 @@ describe("RecipeListModal", () => {
       modelId: null,
       recipeId: null,
       recipeName: null,
+      recipeMemo: "",
       savedSnapshot: null,
     });
   });
@@ -5622,6 +5830,7 @@ describe("RecipeListModal", () => {
     expect(s.modelId).toBe("noobai-xl-vpred");
     expect(s.slots.expression).toEqual([{ name: "smile", weight: 0.8 }]);
     expect(s.recipeName).toBe("学園もの");
+    expect(s.recipeMemo).toBe("制服セット");
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -5686,7 +5895,7 @@ export function RecipeListModal({ onClose }: RecipeListModalProps) {
     onSuccess: (recipe) => {
       setModel(recipe.model);
       setSlots(recipe.slots);
-      markSaved(recipe.id, recipe.name);
+      markSaved(recipe.id, recipe.name, recipe.memo);
       onClose();
     },
   });
@@ -5968,7 +6177,7 @@ git commit -m "docs: M2b完了を反映(検証エンジン/decompose/レシピ�
 | quality-position | Task 8 | Task 8 rstest(品質語/プリセット外品質語/通常) |
 | overweight | Task 9 | Task 9 rstest(1.8/1.5/1.0 境界、negative 対象) |
 | neg-overload | Task 9 | Task 9 rstest(31/30 境界) |
-| escape | Task 10-11(decompose 検出面) | Task 11(実在→リテラル復元+notes / 非実在→強調剥がし / エスケープ済み→通知なし) |
+| escape | Task 10-11(decompose 検出面、構造化 Warning・自動修正済みのため fix なし) | Task 11(実在→リテラル復元+escape 警告 / 非実在→強調剥がし・警告なし / エスケープ済み→警告なし) |
 
 - **スナップショット**: 既存 compose 5 件は**全タスクを通じて無修正**(Task 1/6 のリファクタで壊れたら実装ミス)。新規 validate 1 件(Task 9)
 - **手動確認**: Task 20 Step 2-3(実カタログ・Docker・UI 目視)
