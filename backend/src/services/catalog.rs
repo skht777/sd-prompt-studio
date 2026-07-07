@@ -1,0 +1,411 @@
+//! catalog.sqlite への読み取り専用アクセス(検索・タグ詳細)
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags};
+use serde::Serialize;
+use thiserror::Error;
+
+use crate::services::query_norm;
+
+/// SELECT 句で共通の列リスト(FTS パス・フォールバックパス両方で使用)
+const HIT_COLUMNS: &str =
+    "t.name, tr.ja, tr.source, t.axis, t.category, t.post_count, COALESCE(tr.ja_norm, '')";
+
+#[derive(Debug, Error)]
+pub enum CatalogError {
+    #[error("カタログを開けません: {0}")]
+    Open(#[source] rusqlite::Error),
+    #[error("クエリ実行に失敗しました: {0}")]
+    Query(#[from] rusqlite::Error),
+    #[error("不明な軸フィルタ: {0}")]
+    UnknownAxis(String),
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TagHit {
+    pub name: String,
+    pub ja: Option<String>,
+    pub ja_source: Option<String>,
+    pub axis: Option<String>,
+    pub category: i64,
+    pub post_count: i64,
+    pub matched_via: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TagDetail {
+    pub name: String,
+    pub ja: Option<String>,
+    pub ja_source: Option<String>,
+    pub axis: Option<String>,
+    pub category: i64,
+    pub post_count: i64,
+    pub aliases: Vec<String>,
+}
+
+/// catalog.sqlite への読み取り専用アクセサ。
+/// 接続はリクエストごとに開く(読み取り専用のため軽量。遅ければプール化を検討)
+#[derive(Clone)]
+pub struct Catalog {
+    path: PathBuf,
+}
+
+impl Catalog {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn open(&self) -> Result<Connection, CatalogError> {
+        Connection::open_with_flags(
+            &self.path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(CatalogError::Open)
+    }
+
+    /// タグを検索する(spec-m1 §2)。
+    /// - 正規化後3文字以上: FTS5 trigram(name / `ja_norm` / aliases 列)
+    /// - 3文字未満: フォールバック(name 前方一致 + `ja_norm` 部分一致)
+    /// - 結果は `post_count` 降順。`matched_via` でヒット理由を返す
+    pub fn search(
+        &self,
+        raw_query: &str,
+        axis: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<TagHit>, CatalogError> {
+        let q = query_norm::normalize_query(raw_query);
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let axis_sql = axis_clause(axis)?;
+        let conn = self.open()?;
+        // trigram トークナイザは3文字未満のクエリにマッチしないためフォールバックする
+        if q.chars().count() >= 3 {
+            let sql = format!(
+                "SELECT {HIT_COLUMNS}
+                 FROM search_index s
+                 JOIN tags t ON t.rowid = s.rowid
+                 LEFT JOIN translations tr ON tr.tag = t.name
+                 WHERE search_index MATCH ?1{axis_sql}
+                 ORDER BY t.post_count DESC
+                 LIMIT ?2"
+            );
+            collect_hits(
+                &conn,
+                &sql,
+                rusqlite::params![query_norm::fts_phrase(&q), limit],
+                &q,
+            )
+        } else {
+            let sql = format!(
+                "SELECT {HIT_COLUMNS}
+                 FROM tags t
+                 LEFT JOIN translations tr ON tr.tag = t.name
+                 WHERE (t.name LIKE ?1 || '%' OR tr.ja_norm LIKE '%' || ?1 || '%'){axis_sql}
+                 ORDER BY t.post_count DESC
+                 LIMIT ?2"
+            );
+            collect_hits(&conn, &sql, rusqlite::params![q, limit], &q)
+        }
+    }
+
+    /// タグ詳細を返す。エイリアス名・underscore 表記は正準タグへ名寄せする
+    pub fn tag_detail(&self, name: &str) -> Result<Option<TagDetail>, CatalogError> {
+        let normalized = query_norm::normalize_query(name);
+        let conn = self.open()?;
+        let canonical = match conn.query_row(
+            "SELECT consequent FROM aliases WHERE antecedent = ?1",
+            [&normalized],
+            |r| r.get::<_, String>(0),
+        ) {
+            Ok(c) => c,
+            Err(rusqlite::Error::QueryReturnedNoRows) => normalized,
+            Err(e) => return Err(e.into()),
+        };
+        let base = conn.query_row(
+            "SELECT t.name, tr.ja, tr.source, t.axis, t.category, t.post_count
+             FROM tags t LEFT JOIN translations tr ON tr.tag = t.name
+             WHERE t.name = ?1",
+            [&canonical],
+            |row| {
+                Ok(TagDetail {
+                    name: row.get(0)?,
+                    ja: row.get(1)?,
+                    ja_source: row.get(2)?,
+                    axis: row.get(3)?,
+                    category: row.get(4)?,
+                    post_count: row.get(5)?,
+                    aliases: Vec::new(),
+                })
+            },
+        );
+        let mut detail = match base {
+            Ok(d) => d,
+            Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let mut stmt = conn
+            .prepare("SELECT antecedent FROM aliases WHERE consequent = ?1 ORDER BY antecedent")?;
+        detail.aliases = stmt
+            .query_map([&canonical], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(Some(detail))
+    }
+}
+
+/// スロット軸 → カタログ問い合わせ条件(spec-m1 §2 のマッピング表)。
+/// 値は固定語彙のみ受理する(SQL は静的文字列 — 外部入力を式に混ぜない)
+fn axis_clause(axis: Option<&str>) -> Result<&'static str, CatalogError> {
+    let Some(slot_axis) = axis else {
+        return Ok("");
+    };
+    Ok(match slot_axis {
+        "appearance" => " AND t.axis = 'appearance'",
+        "expression" => " AND t.axis = 'expression'",
+        "attire" => " AND t.axis = 'attire'",
+        "activity" => " AND t.axis = 'activity'",
+        "nsfw_act" => " AND t.axis = 'nsfw_act'",
+        "framing" => " AND t.axis = 'framing'",
+        "location" => " AND t.axis = 'location'",
+        "time_weather" => " AND t.axis = 'time_weather'",
+        "other" => " AND t.axis = 'other_content'",
+        "character" => " AND t.category IN (4, 3)",
+        "artist" => " AND t.category = 1",
+        unknown => return Err(CatalogError::UnknownAxis(unknown.to_string())),
+    })
+}
+
+fn collect_hits(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+    normalized_query: &str,
+) -> Result<Vec<TagHit>, CatalogError> {
+    let mut stmt = conn.prepare(sql)?;
+    let hits = stmt
+        .query_map(params, |row| {
+            let name: String = row.get(0)?;
+            let ja_norm: String = row.get(6)?;
+            let matched_via = if name.contains(normalized_query) {
+                "name"
+            } else if !ja_norm.is_empty() && ja_norm.contains(normalized_query) {
+                "ja"
+            } else {
+                "alias"
+            };
+            Ok(TagHit {
+                name,
+                ja: row.get(1)?,
+                ja_source: row.get(2)?,
+                axis: row.get(3)?,
+                category: row.get(4)?,
+                post_count: row.get(5)?,
+                matched_via: matched_via.to_string(),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(hits)
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+    use crate::test_support::build_test_catalog;
+
+    #[test]
+    fn カタログを読み取り専用で開ける() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let conn = catalog.open().unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 8);
+        // 読み取り専用: 書き込みは失敗する
+        assert!(conn.execute("DELETE FROM tags", []).is_err());
+    }
+
+    #[test]
+    fn 存在しないパスはOpenエラー() {
+        let catalog = Catalog::new("/no/such/catalog.sqlite");
+        assert!(matches!(catalog.open(), Err(CatalogError::Open(_))));
+    }
+
+    fn names(hits: &[TagHit]) -> Vec<&str> {
+        hits.iter().map(|h| h.name.as_str()).collect()
+    }
+
+    #[test]
+    fn FTSでタグ名の部分一致検索ができpost数降順に並ぶ() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("unifo", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["school uniform"]);
+        assert_eq!(hits[0].matched_via, "name");
+        assert_eq!(hits[0].ja.as_deref(), Some("学校制服"));
+    }
+
+    #[test]
+    fn かな読みでエイリアス経由のヒットができる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("せいふく", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["school uniform"]);
+        assert_eq!(hits[0].matched_via, "alias");
+    }
+
+    #[test]
+    fn カタカナクエリは正規化されてja_normにヒットする() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("セーラー", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["serafuku"]);
+        assert_eq!(hits[0].matched_via, "ja");
+        assert_eq!(hits[0].ja_source.as_deref(), Some("machine"));
+    }
+
+    #[test]
+    fn 空クエリは空の結果を返す() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(catalog.search("   ", None, 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn limitで件数が制限される() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // "uniform" は school uniform のみにヒットするため limit 1 で件数制限を観測する
+        let hits = catalog.search("uniform", None, 1).unwrap();
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn 短いクエリはname前方一致で検索できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("sm", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["smile"]);
+        assert_eq!(hits[0].matched_via, "name");
+    }
+
+    #[test]
+    fn 漢字2文字はja_norm部分一致で検索できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // 「学校制服」の中間部分一致(前方一致では拾えない)
+        let hits = catalog.search("制服", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["school uniform"]);
+        assert_eq!(hits[0].matched_via, "ja");
+    }
+
+    #[test]
+    fn 顔文字クエリでも構文エラーにならない() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // "^_^" は正規化で "^ ^"(3文字)になり FTS に流れるが、リテラル化で安全
+        let hits = catalog.search("^_^", None, 50).unwrap();
+        // ヒットの有無より「エラーにならない」ことが本質
+        let _ = hits;
+    }
+
+    #[test]
+    fn 軸フィルタでコンテンツ軸を絞り込める() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // "s" 前方一致(フォールバック)は smile / serafuku / school uniform を拾うが、
+        // expression 絞りで smile のみ
+        let hits = catalog.search("s", Some("expression"), 50).unwrap();
+
+        assert_eq!(names(&hits), ["smile"]);
+    }
+
+    #[test]
+    fn characterフィルタはキャラと作品カテゴリを対象にする() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("miku", Some("character"), 50).unwrap();
+
+        assert_eq!(names(&hits), ["hatsune miku"]);
+    }
+
+    #[test]
+    fn artistフィルタはカテゴリ1のみ対象にする() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("wlo", Some("artist"), 50).unwrap();
+        assert_eq!(names(&hits), ["wlop"]);
+
+        // artist で通常タグは出ない
+        let none = catalog.search("smile", Some("artist"), 50).unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn 不明な軸フィルタはエラーになる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(matches!(
+            catalog.search("smile", Some("quality"), 50),
+            Err(CatalogError::UnknownAxis(a)) if a == "quality"
+        ));
+    }
+
+    #[test]
+    fn タグ詳細をエイリアス一覧付きで取得できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let d = catalog.tag_detail("school uniform").unwrap().unwrap();
+
+        assert_eq!(d.ja.as_deref(), Some("学校制服"));
+        assert_eq!(d.aliases, ["seifuku"]);
+        assert_eq!(d.axis.as_deref(), Some("attire"));
+    }
+
+    #[test]
+    fn エイリアス名は正準タグへ名寄せされる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let d = catalog.tag_detail("seifuku").unwrap().unwrap();
+        assert_eq!(d.name, "school uniform");
+
+        // underscore 表記も正規化で吸収する
+        let d2 = catalog.tag_detail("school_uniform").unwrap().unwrap();
+        assert_eq!(d2.name, "school uniform");
+    }
+
+    #[test]
+    fn 存在しないタグはNoneを返す() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(catalog.tag_detail("no such tag").unwrap().is_none());
+    }
+}

@@ -18,7 +18,8 @@ export default defineConfig({
 
   webServer: [
     {
-      command: `cargo run -- --port ${BACKEND_PORT}`,
+      // ミニカタログを生成してから起動する(fixtures はビルド成果物なので gitignored)
+      command: `bash -c "python3 ../pipeline/build_catalog.py --mini --out ../e2e/fixtures/catalog-mini.sqlite && exec cargo run -- --port ${BACKEND_PORT} --catalog ../e2e/fixtures/catalog-mini.sqlite"`,
       cwd: path.join(projectRoot, "backend"),
       port: BACKEND_PORT,
       reuseExistingServer: false,

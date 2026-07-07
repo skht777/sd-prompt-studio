@@ -32,7 +32,10 @@ serde_json = "1"
 rusqlite = { version = "0.39", features = ["bundled"] }
 
 # CLI
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
+
+# Unicode 正規化 (検索クエリの NFKC。pipeline の ja_norm 規約と揃える)
+unicode-normalization = "0.1"
 
 # ログ
 tracing = "0.1"
@@ -49,6 +52,7 @@ tower = { version = "0.5", features = ["util"] }
 hyper = { version = "1", features = ["full"] }
 http-body-util = "0.1"
 tokio = { version = "1", features = ["full", "test-util"] }
+tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"

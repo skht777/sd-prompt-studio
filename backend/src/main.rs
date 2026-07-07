@@ -1,4 +1,6 @@
 use clap::Parser;
+use sd_prompt_studio_backend::services::catalog::Catalog;
+use sd_prompt_studio_backend::state::AppState;
 
 #[derive(Parser)]
 #[command(name = "sd-prompt-studio-backend")]
@@ -10,6 +12,10 @@ struct Cli {
     /// バインドするホスト
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
+
+    /// catalog.sqlite のパス (pipeline で生成)
+    #[arg(long, env = "CATALOG_PATH", default_value = "../data/catalog.sqlite")]
+    catalog: std::path::PathBuf,
 }
 
 #[tokio::main]
@@ -21,7 +27,16 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let app = sd_prompt_studio_backend::bootstrap::build_app();
+    if !cli.catalog.exists() {
+        tracing::warn!(
+            "catalog が見つかりません: {}(検索 API は 503 になります。pipeline で生成してください)",
+            cli.catalog.display()
+        );
+    }
+    let state = AppState {
+        catalog: Catalog::new(cli.catalog),
+    };
+    let app = sd_prompt_studio_backend::bootstrap::build_app(state);
 
     let addr = format!("{}:{}", cli.host, cli.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
