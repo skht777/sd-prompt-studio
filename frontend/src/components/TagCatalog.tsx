@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { tagSearchOptions } from "../hooks/api/tags";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { AXIS_FILTERS } from "../types/catalog";
-import type { AxisFilter } from "../types/catalog";
+import type { AxisFilter, TagHit } from "../types/catalog";
 import { formatPostCount } from "../utils/format";
 
 const AXIS_LABELS: Record<AxisFilter, string> = {
@@ -23,7 +23,12 @@ const AXIS_LABELS: Record<AxisFilter, string> = {
 
 const ROW_HEIGHT = 40;
 
-export function TagCatalog() {
+interface TagCatalogProps {
+  // 行クリックで選択タグを通知する(投入先の決定は呼び出し側 = slotRouting の責務)
+  onSelect: (hit: TagHit) => void;
+}
+
+export function TagCatalog({ onSelect }: TagCatalogProps) {
   const [query, setQuery] = useState("");
   const [axis, setAxis] = useState<AxisFilter | null>(null);
   const debouncedQuery = useDebouncedValue(query, 300);
@@ -69,9 +74,11 @@ export function TagCatalog() {
           {virtualizer.getVirtualItems().map((row) => {
             const hit = hits[row.index];
             return (
-              <div
+              <button
                 key={hit.name}
-                className="absolute inset-x-0 flex items-center gap-2 border-t border-line/50 px-3 text-sm"
+                type="button"
+                onClick={() => onSelect(hit)}
+                className="absolute inset-x-0 flex w-full cursor-pointer items-center gap-2 border-t border-line/50 px-3 text-left text-sm hover:bg-s2"
                 style={{ height: ROW_HEIGHT, transform: `translateY(${row.start}px)` }}
               >
                 <span className="truncate font-mono">{hit.name}</span>
@@ -86,7 +93,7 @@ export function TagCatalog() {
                 <span className="ml-auto font-mono text-xs text-muted">
                   {formatPostCount(hit.post_count)}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
