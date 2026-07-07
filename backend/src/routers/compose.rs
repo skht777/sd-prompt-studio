@@ -227,7 +227,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "Task 8 で dialect-mix 実装後に解除"]
     async fn 方言タグの警告がAPI経由で返る() {
         let (status, json) = post_json(
             "/api/compose",

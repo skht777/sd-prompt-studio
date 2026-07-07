@@ -7,10 +7,12 @@
 //! - token-overflow / quality-cut は出力先プロファイルが切り捨て系のとき error に昇格する
 //! - 警告は severity(error → warning → info)の安定ソートで返す(同 severity 内はルール実行順)
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use crate::services::catalog::TagVocabulary;
-use crate::services::compose::{CanonicalBoard, ComposeOutput, ordered_entries};
+use crate::services::compose::{CanonicalBoard, CanonicalTag, ComposeOutput, ordered_entries};
 use crate::services::presets::{ModelPreset, QualityPosition, SlotSeeds};
 use crate::services::rules::{RuleSet, Severity};
 use crate::services::tag_text::CHUNK_SIZE;
@@ -95,11 +97,24 @@ pub fn validate(
     ctx: &ValidateContext<'_>,
 ) -> Vec<Warning> {
     let mut warnings = Vec::new();
+    check_dialect_mix(board, ctx, &mut warnings);
+    check_unknown_tag(board, ctx, &mut warnings);
+    check_conflict(board, ctx, &mut warnings);
+    check_negative_form(board, ctx, &mut warnings);
+    check_quality_position(board, ctx, &mut warnings);
     check_token_overflow(output, ctx, &mut warnings);
     check_quality_cut(board, output, ctx, &mut warnings);
     check_chunk_straddle(board, output, ctx, &mut warnings);
     warnings.sort_by_key(|w| severity_rank(w.severity));
     warnings
+}
+
+/// Warning の targets はリクエスト時の表記(source)で返す(Global Constraints #4)
+fn target(tag: &CanonicalTag) -> WarningTarget {
+    WarningTarget {
+        axis: tag.axis.clone(),
+        tag: tag.source.clone(),
+    }
 }
 
 fn severity_rank(s: Severity) -> u8 {
@@ -215,6 +230,206 @@ fn check_chunk_straddle(
         ),
         targets,
         fix: None,
+    });
+}
+
+// dialect-mix: Pony 系方言マーカー × 対象アーキテクチャ(ポジ・ネガ両方を対象)
+fn check_dialect_mix(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    let rule = &ctx.rules.dialect_mix;
+    if !rule.applies_to_arch.contains(&ctx.preset.arch) {
+        return;
+    }
+    let markers: HashSet<&str> = rule.markers.iter().map(String::as_str).collect();
+    let matched: Vec<&CanonicalTag> = board
+        .content
+        .iter()
+        .chain(&board.negative)
+        .filter(|t| markers.contains(t.name.as_str()))
+        .collect();
+    if matched.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = matched.iter().map(|t| t.name.as_str()).collect();
+    out.push(Warning {
+        rule: "dialect-mix".to_string(),
+        severity: rule.severity,
+        message: format!(
+            "Pony 系の方言タグは {} 系モデルでは機能しません: {}",
+            ctx.preset.arch,
+            names.join(", ")
+        ),
+        targets: matched.iter().map(|t| target(t)).collect(),
+        fix: Some(Fix::RemoveTags {
+            targets: matched.iter().map(|t| target(t)).collect(),
+        }),
+    });
+}
+
+// unknown-tag: catalog 語彙に存在しない正準名。静的シード(subject/rating)・品質語彙は判定対象外
+// (Rust側)。プリセットの year_tags は「カタログ外だが学習済みの語」のため除外する(M2 設計 §6。
+// year 系・品質系タグは pipeline の除外分類で catalog に入らないことを実カタログで確認済み)。
+// catalog 縮退時(語彙が空)は全タグ未知の誤爆になるため発火しない
+fn check_unknown_tag(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    if ctx.vocabulary.names.is_empty() {
+        return;
+    }
+    let exempt: HashSet<&str> = ctx
+        .seeds
+        .subject
+        .iter()
+        .chain(&ctx.seeds.rating)
+        .chain(&board.quality)
+        .chain(&ctx.rules.quality_position.vocab)
+        .chain(&ctx.preset.year_tags)
+        .map(String::as_str)
+        .collect();
+    let mut reported: HashSet<&str> = HashSet::new();
+    for t in board.content.iter().chain(&board.negative) {
+        if exempt.contains(t.name.as_str())
+            || ctx.vocabulary.names.contains(&t.name)
+            || !reported.insert(t.name.as_str())
+        {
+            continue;
+        }
+        // 近傍候補: エイリアス解決は正準化で済んでいるため、前方一致の人気順上位3件を出す
+        let candidates: Vec<&str> = ctx
+            .vocabulary
+            .by_popularity
+            .iter()
+            .filter(|n| n.starts_with(&t.name))
+            .take(3)
+            .map(String::as_str)
+            .collect();
+        let message = if candidates.is_empty() {
+            format!("「{}」はカタログに存在しないタグです", t.source)
+        } else {
+            format!(
+                "「{}」はカタログに存在しないタグです(候補: {})",
+                t.source,
+                candidates.join(", ")
+            )
+        };
+        out.push(Warning {
+            rule: "unknown-tag".to_string(),
+            severity: ctx.rules.unknown_tag.severity,
+            message,
+            targets: vec![target(t)],
+            fix: None,
+        });
+    }
+}
+
+// conflict: 矛盾ペア(辞書)= warning。同一軸内の語包含(smile ⊂ light smile)は info
+// (知見の両面性「重ねは安定化の一手」⇔「過積載は逆効果」を尊重。M2 設計 §6)
+fn check_conflict(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    for (a, b) in &ctx.rules.conflict.pairs {
+        let ta = board.content.iter().find(|t| t.name == *a);
+        let tb = board.content.iter().find(|t| t.name == *b);
+        let (Some(ta), Some(tb)) = (ta, tb) else {
+            continue;
+        };
+        out.push(Warning {
+            rule: "conflict".to_string(),
+            severity: ctx.rules.conflict.severity,
+            message: format!("「{a}」と「{b}」は矛盾する可能性があります"),
+            targets: vec![target(ta), target(tb)],
+            fix: Some(Fix::ChooseRemove {
+                options: vec![target(ta), target(tb)],
+            }),
+        });
+    }
+    for (i, t1) in board.content.iter().enumerate() {
+        for t2 in &board.content[i + 1..] {
+            if t1.axis != t2.axis || t1.name == t2.name {
+                continue;
+            }
+            let (short, long) = if t1.name.len() <= t2.name.len() {
+                (t1, t2)
+            } else {
+                (t2, t1)
+            };
+            if !word_contains(&long.name, &short.name) {
+                continue;
+            }
+            out.push(Warning {
+                rule: "conflict".to_string(),
+                severity: Severity::Info,
+                message: format!(
+                    "「{}」は「{}」に含まれる表現です(重ねは安定化にもなりますが過積載に注意)",
+                    short.name, long.name
+                ),
+                targets: vec![target(short), target(long)],
+                fix: Some(Fix::ChooseRemove {
+                    options: vec![target(short), target(long)],
+                }),
+            });
+        }
+    }
+}
+
+/// 語境界での包含判定("smile" ⊂ "light smile"、"cat" ⊄ "catgirl")
+fn word_contains(haystack: &str, needle: &str) -> bool {
+    format!(" {haystack} ").contains(&format!(" {needle} "))
+}
+
+// negative-form: 否定形表現の検出と肯定形タグへの置換提案(コンテンツスロットのみ対象)
+fn check_negative_form(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    for t in &board.content {
+        let Some(to) = ctx.rules.negative_form.replacements.get(&t.name) else {
+            continue;
+        };
+        out.push(Warning {
+            rule: "negative-form".to_string(),
+            severity: ctx.rules.negative_form.severity,
+            message: format!(
+                "「{}」は否定形の表現です。「{to}」への置換を推奨します",
+                t.source
+            ),
+            targets: vec![target(t)],
+            fix: Some(Fix::ReplaceTag {
+                target: target(t),
+                to: ReplacementTag {
+                    name: to.clone(),
+                    weight: t.weight,
+                },
+            }),
+        });
+    }
+}
+
+// quality-position: 品質語彙のスロット手動投入(品質タグはプリセットが自動配置するため削除を提案)
+fn check_quality_position(
+    board: &CanonicalBoard,
+    ctx: &ValidateContext<'_>,
+    out: &mut Vec<Warning>,
+) {
+    let vocab: HashSet<&str> = ctx
+        .rules
+        .quality_position
+        .vocab
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let matched: Vec<&CanonicalTag> = board
+        .content
+        .iter()
+        .filter(|t| vocab.contains(t.name.as_str()))
+        .collect();
+    if matched.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = matched.iter().map(|t| t.source.as_str()).collect();
+    out.push(Warning {
+        rule: "quality-position".to_string(),
+        severity: ctx.rules.quality_position.severity,
+        message: format!(
+            "品質タグはプリセットが自動配置します(手動追加分は削除を推奨): {}",
+            names.join(", ")
+        ),
+        targets: matched.iter().map(|t| target(t)).collect(),
+        fix: Some(Fix::RemoveTags {
+            targets: matched.iter().map(|t| target(t)).collect(),
+        }),
     });
 }
 
@@ -462,5 +677,150 @@ mod tests {
         let b = board(&[("expression", "smile", None)]);
         let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
         assert!(warnings.is_empty(), "warnings: {warnings:?}");
+    }
+
+    #[rstest]
+    #[case::正例_score9で発火("score_9", true)]
+    #[case::正例_source系でも発火("source_furry", true)]
+    #[case::負例_通常タグは発火しない("smile", false)]
+    fn dialect_mixはPony方言マーカーを検出する(
+        #[case] name: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("style", name, None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"dialect-mix"), fires);
+        if fires {
+            let w = warnings.iter().find(|w| w.rule == "dialect-mix").unwrap();
+            assert_eq!(w.severity, Severity::Error);
+            // targets はリクエスト時の表記
+            assert_eq!(w.targets[0].tag, name);
+            assert!(matches!(&w.fix, Some(Fix::RemoveTags { targets }) if targets.len() == 1));
+        }
+    }
+
+    #[test]
+    fn dialect_mixはnegativeスロットも対象にする() {
+        let b = board(&[("negative", "score_4", None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let w = warnings.iter().find(|w| w.rule == "dialect-mix").unwrap();
+        assert_eq!(w.targets[0].axis, "negative");
+    }
+
+    #[rstest]
+    #[case::正例_未知タグで発火("nonexistent tag", true)]
+    #[case::負例_語彙内は発火しない("smile", false)]
+    #[case::負例_ratingシードは除外("general", false)]
+    #[case::負例_品質語彙は除外("masterpiece", false)]
+    #[case::負例_year_tagsは除外("oldest", false)]
+    #[case::負例_顔文字は正規化で壊れず語彙に一致("^_^", false)]
+    fn unknown_tagはカタログ非実在タグを検出する(
+        #[case] name: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("appearance", name, None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"unknown-tag"), fires);
+    }
+
+    #[test]
+    fn unknown_tagは前方一致の人気順候補を最大3件提示する() {
+        // "school" は非実在、school uniform / school swimsuit が候補になる
+        let b = board(&[("attire", "school", None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let w = warnings.iter().find(|w| w.rule == "unknown-tag").unwrap();
+        assert!(
+            w.message.contains("school uniform, school swimsuit"),
+            "message: {}",
+            w.message
+        );
+    }
+
+    #[test]
+    fn unknown_tagは語彙が空のとき発火しない() {
+        // catalog 縮退時(語彙が空)は全タグ未知の誤爆になるため抑止する
+        let empty = TagVocabulary::default();
+        let ctx = ValidateContext {
+            vocabulary: &empty,
+            ..vctx(Profile::A1111)
+        };
+        let b = board(&[("appearance", "nonexistent tag", None)]);
+        assert!(!rules_of(&validate(&b, &real_output(&b), &ctx)).contains(&"unknown-tag"));
+    }
+
+    #[rstest]
+    #[case::正例_dayとnightで発火("day", "night", true)]
+    #[case::負例_片方だけでは発火しない("day", "smile", false)]
+    fn conflictは矛盾ペアを検出する(
+        #[case] a: &str,
+        #[case] b_tag: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("time_weather", a, None), ("location", b_tag, None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"conflict"), fires);
+        if fires {
+            let w = warnings.iter().find(|w| w.rule == "conflict").unwrap();
+            assert_eq!(w.severity, Severity::Warning);
+            assert!(matches!(&w.fix, Some(Fix::ChooseRemove { options }) if options.len() == 2));
+        }
+    }
+
+    #[rstest]
+    #[case::正例_同一軸の語包含はinfo("expression", "light smile", true)]
+    #[case::負例_別軸なら発火しない("style", "light smile", false)]
+    fn conflictの語包含は同一軸内のみinfoで検出する(
+        #[case] axis2: &str,
+        #[case] name2: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("expression", "smile", None), (axis2, name2, None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let inclusion = warnings
+            .iter()
+            .find(|w| w.rule == "conflict" && w.severity == Severity::Info);
+        assert_eq!(inclusion.is_some(), fires);
+    }
+
+    #[rstest]
+    #[case::正例_否定形で発火しfixが置換("without humans", true)]
+    #[case::負例_通常タグは発火しない("no humans", false)]
+    fn negative_formは否定形を検出し置換を提案する(
+        #[case] name: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("subject", name, Some(0.8))]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"negative-form"), fires);
+        if fires {
+            let w = warnings.iter().find(|w| w.rule == "negative-form").unwrap();
+            let Some(Fix::ReplaceTag { target, to }) = &w.fix else {
+                panic!("ReplaceTag fix が必要: {:?}", w.fix);
+            };
+            assert_eq!(target.tag, "without humans");
+            assert_eq!(to.name, "no humans");
+            // 元の重みを引き継ぐ
+            assert_eq!(to.weight, Some(0.8));
+        }
+    }
+
+    #[rstest]
+    #[case::正例_品質語彙の手動投入で発火("masterpiece", true)]
+    #[case::正例_プリセット外の品質語でも発火("highres", true)]
+    #[case::負例_通常タグは発火しない("smile", false)]
+    fn quality_positionは品質語彙の手動投入を検出する(
+        #[case] name: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("style", name, None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"quality-position"), fires);
+        if fires {
+            let w = warnings
+                .iter()
+                .find(|w| w.rule == "quality-position")
+                .unwrap();
+            assert!(matches!(&w.fix, Some(Fix::RemoveTags { .. })));
+        }
     }
 }
