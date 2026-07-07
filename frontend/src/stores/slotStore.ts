@@ -36,7 +36,7 @@ export const useSlotStore = create<SlotState>((set) => ({
   slots: emptySlots(),
   addTag: (axis, name) =>
     set((s) => {
-      // 同一スロット内の重複投入は no-op(重複除去は M2a の compose 側でも行わない前提)
+      // 同一スロット内の重複投入は no-op(スロット横断の重複除去は compose 側が行う)
       if (s.slots[axis].some((t) => t.name === name)) {
         return s;
       }
