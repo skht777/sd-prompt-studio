@@ -347,3 +347,49 @@ def test_metaの値が実件数と一致する(db_full):
     assert meta["count_aliases"] == "19"
     assert meta["count_translations"] == "8"
     assert "T" in meta["generated_at"]  # ISO 8601 形式
+
+
+def test_miniビルドはfixturesから完全なカタログを生成する(tmp_path):
+    out = tmp_path / "catalog-mini.sqlite"
+
+    rc = build_catalog.main(["--mini", "--out", str(out)])
+
+    assert rc == 0
+    c = sqlite3.connect(out)
+    assert c.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 20
+    assert c.execute("SELECT COUNT(*) FROM search_index").fetchone()[0] == 20
+    assert c.execute("SELECT value FROM meta WHERE key='mini'").fetchone() == ("1",)
+    assert c.execute(
+        "SELECT axis FROM tags WHERE name = 'classroom'"
+    ).fetchone() == ("location",)
+    c.close()
+
+
+def test_miniビルドは決定論的で再実行しても同内容(tmp_path):
+    out1, out2 = tmp_path / "a.sqlite", tmp_path / "b.sqlite"
+    build_catalog.main(["--mini", "--out", str(out1)])
+    build_catalog.main(["--mini", "--out", str(out2)])
+
+    q = "SELECT name, category, axis, post_count FROM tags ORDER BY name"
+    c1, c2 = sqlite3.connect(out1), sqlite3.connect(out2)
+    assert c1.execute(q).fetchall() == c2.execute(q).fetchall()
+    c1.close()
+    c2.close()
+
+
+def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_path, monkeypatch):
+    # fetch を fixtures に差し替えて『本番モードで少量データ』の状況を作る
+    fixtures = Path(build_catalog.__file__).parent / "fixtures"
+    monkeypatch.setattr(
+        build_catalog.fetch_sources,
+        "resolve_sources",
+        lambda cache_dir, offline: {
+            "danbooru": fixtures / "danbooru.csv",
+            "manual_jp": fixtures / "danbooru-jp.csv",
+            "machine_jp": fixtures / "danbooru-machine-jp.csv",
+        },
+    )
+
+    rc = build_catalog.main(["--out", str(tmp_path / "c.sqlite")])
+
+    assert rc == 1

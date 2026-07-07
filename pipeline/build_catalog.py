@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import sqlite3
 import sys
@@ -20,8 +21,12 @@ from pathlib import Path
 
 import yaml
 
+import fetch_sources
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCHEMA_PATH = SCRIPT_DIR / "catalog_schema.sql"
+FIXTURES_DIR = SCRIPT_DIR / "fixtures"
+SEEDS_DIR = SCRIPT_DIR.parent / "seeds"
 
 
 def init_db(conn: sqlite3.Connection) -> None:
@@ -312,17 +317,75 @@ def write_build_meta(conn: sqlite3.Connection, mini: bool) -> None:
     conn.commit()
 
 
-def main() -> int:
-    import argparse
-    import sys
+def build(
+    out: Path,
+    *,
+    mini: bool,
+    stats_db: Path | None,
+    cache_dir: Path,
+    offline: bool,
+) -> list[str]:
+    """カタログを一時ファイルに構築し、成功時のみ out へ置き換える。エラー一覧を返す。"""
+    if mini:
+        sources = {
+            "danbooru": FIXTURES_DIR / "danbooru.csv",
+            "manual_jp": FIXTURES_DIR / "danbooru-jp.csv",
+            "machine_jp": FIXTURES_DIR / "danbooru-machine-jp.csv",
+        }
+        axis_csv: Path | None = FIXTURES_DIR / "axis_map.csv"
+        stats_db = None
+    else:
+        sources = fetch_sources.resolve_sources(cache_dir, offline)
+        axis_csv = None
 
+    tmp = out.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    conn = sqlite3.connect(tmp)
+    try:
+        init_db(conn)
+        import_tags(conn, sources["danbooru"])
+        import_translations(conn, sources["manual_jp"], sources["machine_jp"])
+        import_axis(conn, stats_db=stats_db, axis_csv=axis_csv)
+        build_search_index(conn)
+        errors = validate_seeds(conn, SEEDS_DIR) + check_scale(conn, mini)
+        if not errors:
+            write_build_meta(conn, mini)
+            # 再現性の証跡: 入力ファイルのハッシュを meta に記録
+            conn.executemany(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+                [(f"sha256_{key}", fetch_sources.sha256(path)) for key, path in sources.items()],
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    if errors:
+        tmp.unlink(missing_ok=True)
+        return errors
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp.replace(out)
+    return []
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="catalog.sqlite を生成する")
-    parser.add_argument("--out", default="../data/catalog.sqlite", help="出力先 SQLite パス")
-    parser.parse_args()
-    print("未実装: M1 後半で tags/aliases/translations の取り込みから実装する", file=sys.stderr)
-    return 1
+    parser.add_argument("--out", required=True, type=Path, help="出力先 SQLite パス")
+    parser.add_argument("--mini", action="store_true", help="fixtures からミニカタログを生成")
+    parser.add_argument("--stats-db", type=Path, default=None, help="axis_map を持つローカル DB")
+    parser.add_argument("--cache-dir", type=Path, default=SCRIPT_DIR / "cache")
+    parser.add_argument("--offline", action="store_true", help="ダウンロードせずキャッシュのみ使う")
+    args = parser.parse_args(argv)
+
+    errors = build(
+        args.out,
+        mini=args.mini,
+        stats_db=args.stats_db,
+        cache_dir=args.cache_dir,
+        offline=args.offline,
+    )
+    for e in errors:
+        print(f"エラー: {e}", file=sys.stderr)
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(main())
