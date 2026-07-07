@@ -335,7 +335,7 @@ mod tests {
         let cat = build_test_catalog();
         let catalog = Catalog::new(&cat.path);
 
-        // "^_^" は正規化で "^ ^"(3文字)になり FTS に流れるが、リテラル化で安全
+        // "^_^" は顔文字として正規化でも保持され、そのまま FTS に流れるが、リテラル化で安全
         let hits = catalog.search("^_^", None, 50).unwrap();
         // ヒットの有無より「エラーにならない」ことが本質
         let _ = hits;
