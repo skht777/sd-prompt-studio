@@ -115,4 +115,46 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json["code"], "unknown-slot");
     }
+
+    #[tokio::test]
+    async fn composeAPIがネガとそのトークン情報を返す() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {"expression": [{"name": "smile"}]}
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(json["negative"].as_str().unwrap().starts_with("lowres"));
+        assert!(json["negative_tokens"]["total"].as_u64().unwrap() > 0);
+        assert!(
+            !json["negative_tokens"]["chunks"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn negativeスロットが受理されネガに追記される() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {"negative": [{"name": "extra fingers"}]}
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["negative"]
+                .as_str()
+                .unwrap()
+                .ends_with("extra fingers")
+        );
+    }
 }
