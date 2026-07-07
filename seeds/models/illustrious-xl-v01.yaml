@@ -1,0 +1,29 @@
+# モデルプリセット (spec-product §2.2)
+id: illustrious-xl-v01
+arch: illustrious
+name: "Illustrious XL v0.1"
+slot_order:
+  - subject
+  - character
+  - rating
+  - appearance
+  - expression
+  - attire
+  - activity
+  - nsfw_act
+  - framing
+  - location
+  - time_weather
+  - style
+  - quality
+quality_tags: "masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest"
+quality_position: tail
+negative_preset: "worst quality, low quality, lowres, bad anatomy, bad hands, jpeg artifacts, signature, watermark"
+year_tags: [newest, recent, mid, early, oldest]
+gen_params:
+  cfg: "4-6"
+  steps: "25-30"
+  sampler: "Euler a"
+  notes: "強調記法は控えめに(強調に敏感)"
+emphasis_policy: conservative
+tag_format: danbooru

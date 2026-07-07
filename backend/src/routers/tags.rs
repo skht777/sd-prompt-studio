@@ -85,15 +85,11 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    use crate::services::catalog::Catalog;
-    use crate::state::AppState;
-    use crate::test_support::build_test_catalog;
+    use crate::test_support::{build_test_catalog, test_state};
 
     async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
         let cat = build_test_catalog();
-        let app = crate::bootstrap::build_app(AppState {
-            catalog: Catalog::new(&cat.path),
-        });
+        let app = crate::bootstrap::build_app(test_state(&cat));
         let res = app
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await

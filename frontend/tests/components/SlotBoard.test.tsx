@@ -1,32 +1,117 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotBoard } from "../../src/components/SlotBoard";
 import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
 
+function json(body: unknown) {
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+}
+
+function stubApi() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/presets/models")) {
+        return json([
+          {
+            id: "illustrious-xl-v01",
+            arch: "illustrious",
+            name: "Illustrious XL v0.1",
+            slot_order: [],
+            quality_tags: "masterpiece",
+            quality_position: "tail",
+            negative_preset: "lowres",
+            year_tags: [],
+            gen_params: { cfg: "4-6", steps: "25-30", sampler: "Euler a", notes: "" },
+            emphasis_policy: "conservative",
+            tag_format: "danbooru",
+          },
+        ]);
+      }
+      if (url.includes("/api/seeds/slots")) {
+        return json({ subject: ["1girl", "solo"], rating: ["general", "explicit"] });
+      }
+      return json({});
+    }),
+  );
+}
+
+function renderBoard() {
+  stubApi();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <SlotBoard />
+    </QueryClientProvider>,
+  );
+}
+
 describe("SlotBoard", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots() });
+    useSlotStore.setState({ slots: emptySlots(), modelId: null });
   });
 
-  it("11スロットのセクションを固定表示する", () => {
-    render(<SlotBoard />);
-    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(11);
-    expect(screen.getByTestId("slot-attire")).toBeInTheDocument();
+  it("15スロットのセクションを固定表示する", async () => {
+    renderBoard();
+    expect(await screen.findByTestId("slot-quality")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(15);
   });
 
-  it("チップの削除ボタンでタグを外せる", () => {
+  it("subjectのシードチップをトグル投入できる", async () => {
+    renderBoard();
+    const chip = await screen.findByRole("button", { name: "1girl を追加" });
+    fireEvent.click(chip);
+    expect(useSlotStore.getState().slots.subject.map((t) => t.name)).toEqual(["1girl"]);
+    fireEvent.click(screen.getByRole("button", { name: "1girl を外す" }));
+    expect(useSlotStore.getState().slots.subject).toHaveLength(0);
+  });
+
+  it("ratingは単一選択で置き換わる", async () => {
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: "general を追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "explicit を追加" }));
+    expect(useSlotStore.getState().slots.rating.map((t) => t.name)).toEqual(["explicit"]);
+  });
+
+  it("品質セクションは選択プリセットの品質タグを読取専用表示する", async () => {
+    useSlotStore.getState().setModel("illustrious-xl-v01");
+    renderBoard();
+    expect(await screen.findByText("masterpiece")).toBeInTheDocument();
+    // 品質チップに削除ボタンは無い
+    expect(screen.queryByRole("button", { name: "masterpiece を削除" })).toBeNull();
+  });
+
+  it("negative入力でEnter追加できる", async () => {
+    renderBoard();
+    const input = await screen.findByPlaceholderText("ネガティブタグを追加(Enter)");
+    fireEvent.change(input, { target: { value: "extra fingers" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(useSlotStore.getState().slots.negative.map((t) => t.name)).toEqual(["extra fingers"]);
+  });
+
+  it("IME変換中のEnterではnegativeに追加しない", async () => {
+    renderBoard();
+    const input = await screen.findByPlaceholderText("ネガティブタグを追加(Enter)");
+    fireEvent.change(input, { target: { value: "ぼかし" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(useSlotStore.getState().slots.negative).toHaveLength(0);
+  });
+
+  it("チップの削除ボタンでタグを外せる", async () => {
     useSlotStore.getState().addTag("attire", "school uniform");
-    render(<SlotBoard />);
-    fireEvent.click(screen.getByRole("button", { name: "school uniform を削除" }));
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: "school uniform を削除" }));
     expect(useSlotStore.getState().slots.attire).toHaveLength(0);
   });
 
-  it("上下ボタンで並び替えでき境界はdisabled", () => {
+  it("上下ボタンで並び替えでき境界はdisabled", async () => {
     useSlotStore.getState().addTag("attire", "a");
     useSlotStore.getState().addTag("attire", "b");
-    render(<SlotBoard />);
+    renderBoard();
 
-    expect(screen.getByRole("button", { name: "a を上へ" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "a を上へ" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "b を下へ" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "b を上へ" }));

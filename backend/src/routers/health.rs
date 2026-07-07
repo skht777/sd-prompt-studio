@@ -61,8 +61,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::services::catalog::Catalog;
-    use crate::state::AppState;
-    use crate::test_support::build_test_catalog;
+    use crate::test_support::{build_test_catalog, test_state};
 
     #[rstest]
     #[case::health("/api/health")]
@@ -70,9 +69,7 @@ mod tests {
     #[tokio::test]
     async fn ヘルスチェックがokを返す(#[case] path: &str) {
         let cat = build_test_catalog();
-        let app = crate::bootstrap::build_app(AppState {
-            catalog: Catalog::new(&cat.path),
-        });
+        let app = crate::bootstrap::build_app(test_state(&cat));
 
         let res = app
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -87,9 +84,10 @@ mod tests {
 
     #[tokio::test]
     async fn カタログが無いときreadyは503を返す() {
-        let app = crate::bootstrap::build_app(AppState {
-            catalog: Catalog::new("/no/such/catalog.sqlite"),
-        });
+        // presets/slot_seeds は実 seeds を流用し、catalog のみ不在パスに差し替える
+        let mut state = test_state(&build_test_catalog());
+        state.catalog = Catalog::new("/no/such/catalog.sqlite");
+        let app = crate::bootstrap::build_app(state);
 
         let res = app
             .oneshot(

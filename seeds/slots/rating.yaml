@@ -1,0 +1,8 @@
+# レーティングスロットの静的シード(spec-product §2.1 の4値)。
+# レーティング語はタグでなくメタデータ由来で catalog の tags に存在しないため、
+# validate_seeds の突合対象外(M2 設計 §1)
+tags:
+  - general
+  - sensitive
+  - questionable
+  - explicit

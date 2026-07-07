@@ -21,10 +21,11 @@ export const SLOT_AXES = [
 
 export type SlotAxis = (typeof SLOT_AXES)[number];
 
-// M1c の SlotBoard に表示するスロット(カタログから自動振り分けで到達可能な11軸。
-// subject/rating は静的シード未整備、quality/negative はプリセット駆動のため M2a で追加)
-export const VISIBLE_SLOTS = [
+// SlotBoard に表示する編集可能スロット(§2.1 順の13軸。quality/negative は特殊セクション)
+export const EDITABLE_SLOTS = [
+  "subject",
   "character",
+  "rating",
   "appearance",
   "expression",
   "attire",
@@ -55,7 +56,8 @@ export const SLOT_LABELS: Record<SlotAxis, string> = {
   other: "その他",
 };
 
-// M1c は name のみ(weight/locked/source は M2 で拡張。spec-product §2.1)
+// weight: 0.5〜1.5(UI 制約)。undefined/1.0 は直列化で素通し(M2 設計 §2)
 export interface SlotTag {
   name: string;
+  weight?: number;
 }

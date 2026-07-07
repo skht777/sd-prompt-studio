@@ -25,6 +25,9 @@ RUN apt-get update -qq && apt-get install -y -qq curl ca-certificates && rm -rf 
 WORKDIR /app
 COPY --from=builder /build/target/release/sd-prompt-studio-backend ./
 COPY --from=frontend /build/dist ./static
+# seeds (モデルプリセット・静的シード) — 起動時に必須ロードされる
+COPY seeds ./seeds
+ENV SEEDS_DIR=/app/seeds
 RUN mkdir -p /app/data && chown studio /app/data
 USER studio
 EXPOSE 8000

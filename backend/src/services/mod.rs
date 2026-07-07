@@ -4,5 +4,6 @@
 
 pub mod catalog;
 pub mod compose;
+pub mod presets;
 pub mod query_norm;
 pub mod tokens;

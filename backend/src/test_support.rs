@@ -60,3 +60,21 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
     .expect("fixture rows");
     TestCatalog { _dir: dir, path }
 }
+
+/// ルーター HTTP テスト用の AppState(プリセット・シードは実 seeds、aliases はテストカタログ由来)
+pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
+    use std::sync::Arc;
+
+    use crate::services::catalog::Catalog;
+    use crate::services::presets::{PresetRegistry, SlotSeeds};
+
+    let seeds = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds");
+    let catalog = Catalog::new(&cat.path);
+    let aliases = catalog.load_aliases().unwrap_or_default();
+    crate::state::AppState {
+        catalog,
+        presets: Arc::new(PresetRegistry::load(&seeds.join("models")).expect("test presets")),
+        slot_seeds: Arc::new(SlotSeeds::load(&seeds.join("slots")).expect("test slot seeds")),
+        aliases: Arc::new(aliases),
+    }
+}
