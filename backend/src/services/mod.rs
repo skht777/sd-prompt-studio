@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod compose;
+pub mod decompose;
 pub mod presets;
 pub mod query_norm;
 pub mod rules;
