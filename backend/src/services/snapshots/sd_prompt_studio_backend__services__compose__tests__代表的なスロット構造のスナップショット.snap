@@ -1,0 +1,39 @@
+---
+source: src/services/compose.rs
+expression: compose(&s).unwrap()
+---
+{
+  "prompt": "1girl, solo, hatsune miku \\(vocaloid\\), smile, school uniform, classroom",
+  "tokens": {
+    "total": 18,
+    "per_tag": [
+      {
+        "tag": "1girl",
+        "count": 2
+      },
+      {
+        "tag": "solo",
+        "count": 2
+      },
+      {
+        "tag": "hatsune miku (vocaloid)",
+        "count": 8
+      },
+      {
+        "tag": "smile",
+        "count": 1
+      },
+      {
+        "tag": "school uniform",
+        "count": 3
+      },
+      {
+        "tag": "classroom",
+        "count": 2
+      }
+    ],
+    "chunks": [
+      18
+    ]
+  }
+}
