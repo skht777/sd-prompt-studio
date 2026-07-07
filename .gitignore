@@ -147,6 +147,9 @@ data/
 docs/plan-*.md
 docker-compose.override.yml
 
+# pipeline の入力キャッシュ(再配布しない)
+pipeline/cache/
+
 # Rust
 backend/target/
 
