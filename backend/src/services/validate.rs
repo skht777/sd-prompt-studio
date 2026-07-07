@@ -15,7 +15,7 @@ use crate::services::catalog::TagVocabulary;
 use crate::services::compose::{CanonicalBoard, CanonicalTag, ComposeOutput, ordered_entries};
 use crate::services::presets::{ModelPreset, QualityPosition, SlotSeeds};
 use crate::services::rules::{RuleSet, Severity};
-use crate::services::tag_text::CHUNK_SIZE;
+use crate::services::tag_text::{CHUNK_SIZE, split_tags};
 
 /// 出力先プロファイル(spec-product §2.4)。a1111 / comfyui はチャンク連結系、truncate は切り捨て系
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +102,8 @@ pub fn validate(
     check_conflict(board, ctx, &mut warnings);
     check_negative_form(board, ctx, &mut warnings);
     check_quality_position(board, ctx, &mut warnings);
+    check_overweight(board, ctx, &mut warnings);
+    check_neg_overload(board, ctx, &mut warnings);
     check_token_overflow(output, ctx, &mut warnings);
     check_quality_cut(board, output, ctx, &mut warnings);
     check_chunk_straddle(board, output, ctx, &mut warnings);
@@ -430,6 +432,52 @@ fn check_quality_position(
         fix: Some(Fix::RemoveTags {
             targets: matched.iter().map(|t| target(t)).collect(),
         }),
+    });
+}
+
+// overweight: 重み > max_weight(Deep Fried の恐れ)。fix は上限値への減衰提案
+fn check_overweight(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    let max = ctx.rules.overweight.max_weight;
+    for t in board.content.iter().chain(&board.negative) {
+        let Some(w) = t.weight else {
+            continue;
+        };
+        if w <= max + 1e-9 {
+            continue;
+        }
+        out.push(Warning {
+            rule: "overweight".to_string(),
+            severity: ctx.rules.overweight.severity,
+            message: format!(
+                "「{}」の重み {w} は {max} を超えています(Deep Fried の恐れ)",
+                t.source
+            ),
+            targets: vec![target(t)],
+            fix: Some(Fix::ReplaceTag {
+                target: target(t),
+                to: ReplacementTag {
+                    name: t.source.clone(),
+                    weight: Some(max),
+                },
+            }),
+        });
+    }
+}
+
+// neg-overload: ネガ語数(プリセット文字列の分解数 + ユーザー分)の超過
+fn check_neg_overload(board: &CanonicalBoard, ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    let count = split_tags(&ctx.preset.negative_preset).len()
+        + board.negative.iter().filter(|t| t.included).count();
+    let max = ctx.rules.neg_overload.max_tags;
+    if count <= max {
+        return;
+    }
+    out.push(Warning {
+        rule: "neg-overload".to_string(),
+        severity: ctx.rules.neg_overload.severity,
+        message: format!("ネガティブが {count} 語あります({max} 語を超えると画が固く暗くなります)"),
+        targets: vec![],
+        fix: None,
     });
 }
 
@@ -821,6 +869,59 @@ mod tests {
                 .find(|w| w.rule == "quality-position")
                 .unwrap();
             assert!(matches!(&w.fix, Some(Fix::RemoveTags { .. })));
+        }
+    }
+
+    #[rstest]
+    #[case::正例_1_5超で発火(1.8, true)]
+    #[case::負例_1_5ちょうどは発火しない(1.5, false)]
+    #[case::負例_重みなしは発火しない_見かけ上1_0(1.0, false)]
+    fn overweightは重み超過を検出し減衰を提案する(
+        #[case] w: f64,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("expression", "smile", Some(w))]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"overweight"), fires);
+        if fires {
+            let warn = warnings.iter().find(|w| w.rule == "overweight").unwrap();
+            let Some(Fix::ReplaceTag { to, .. }) = &warn.fix else {
+                panic!("ReplaceTag fix が必要");
+            };
+            assert_eq!(to.name, "smile");
+            assert_eq!(to.weight, Some(1.5));
+        }
+    }
+
+    #[test]
+    fn overweightはnegativeスロットも対象にする() {
+        let b = board(&[("negative", "blurry", Some(2.0))]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let w = warnings.iter().find(|w| w.rule == "overweight").unwrap();
+        assert_eq!(w.targets[0].axis, "negative");
+    }
+
+    #[rstest]
+    #[case::正例_31語で発火(29, true)]
+    #[case::負例_30語は発火しない(28, false)]
+    fn neg_overloadはプリセット分とユーザー分の合計で判定する(
+        #[case] user_tags: usize,
+        #[case] fires: bool,
+    ) {
+        // テストプリセットのネガは2語(lowres, bad anatomy)。ユーザー分と合計して30/31語
+        let entries: Vec<(String, String, Option<f64>)> = (0..user_tags)
+            .map(|i| ("negative".to_string(), format!("neg tag {i}"), None))
+            .collect();
+        let refs: Vec<(&str, &str, Option<f64>)> = entries
+            .iter()
+            .map(|(a, n, w)| (a.as_str(), n.as_str(), *w))
+            .collect();
+        let b = board(&refs);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"neg-overload"), fires);
+        if fires {
+            let w = warnings.iter().find(|w| w.rule == "neg-overload").unwrap();
+            assert!(w.message.contains("31"), "message: {}", w.message);
         }
     }
 }

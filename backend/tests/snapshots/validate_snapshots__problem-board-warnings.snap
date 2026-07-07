@@ -1,0 +1,190 @@
+---
+source: tests/validate_snapshots.rs
+assertion_line: 77
+expression: warnings
+---
+[
+  {
+    "rule": "dialect-mix",
+    "severity": "error",
+    "message": "Pony 系の方言タグは illustrious 系モデルでは機能しません: score 9",
+    "targets": [
+      {
+        "axis": "style",
+        "tag": "score_9"
+      }
+    ],
+    "fix": {
+      "action": "remove_tags",
+      "targets": [
+        {
+          "axis": "style",
+          "tag": "score_9"
+        }
+      ]
+    }
+  },
+  {
+    "rule": "unknown-tag",
+    "severity": "warning",
+    "message": "「score_9」はカタログに存在しないタグです",
+    "targets": [
+      {
+        "axis": "style",
+        "tag": "score_9"
+      }
+    ]
+  },
+  {
+    "rule": "unknown-tag",
+    "severity": "warning",
+    "message": "「without humans」はカタログに存在しないタグです",
+    "targets": [
+      {
+        "axis": "other",
+        "tag": "without humans"
+      }
+    ]
+  },
+  {
+    "rule": "conflict",
+    "severity": "warning",
+    "message": "「day」と「night」は矛盾する可能性があります",
+    "targets": [
+      {
+        "axis": "time_weather",
+        "tag": "day"
+      },
+      {
+        "axis": "time_weather",
+        "tag": "night"
+      }
+    ],
+    "fix": {
+      "action": "choose_remove",
+      "options": [
+        {
+          "axis": "time_weather",
+          "tag": "day"
+        },
+        {
+          "axis": "time_weather",
+          "tag": "night"
+        }
+      ]
+    }
+  },
+  {
+    "rule": "negative-form",
+    "severity": "warning",
+    "message": "「without humans」は否定形の表現です。「no humans」への置換を推奨します",
+    "targets": [
+      {
+        "axis": "other",
+        "tag": "without humans"
+      }
+    ],
+    "fix": {
+      "action": "replace_tag",
+      "target": {
+        "axis": "other",
+        "tag": "without humans"
+      },
+      "to": {
+        "name": "no humans"
+      }
+    }
+  },
+  {
+    "rule": "quality-position",
+    "severity": "warning",
+    "message": "品質タグはプリセットが自動配置します(手動追加分は削除を推奨): masterpiece",
+    "targets": [
+      {
+        "axis": "other",
+        "tag": "masterpiece"
+      }
+    ],
+    "fix": {
+      "action": "remove_tags",
+      "targets": [
+        {
+          "axis": "other",
+          "tag": "masterpiece"
+        }
+      ]
+    }
+  },
+  {
+    "rule": "overweight",
+    "severity": "warning",
+    "message": "「smile」の重み 1.8 は 1.5 を超えています(Deep Fried の恐れ)",
+    "targets": [
+      {
+        "axis": "expression",
+        "tag": "smile"
+      }
+    ],
+    "fix": {
+      "action": "replace_tag",
+      "target": {
+        "axis": "expression",
+        "tag": "smile"
+      },
+      "to": {
+        "name": "smile",
+        "weight": 1.5
+      }
+    }
+  },
+  {
+    "rule": "overweight",
+    "severity": "warning",
+    "message": "「blurry」の重み 2 は 1.5 を超えています(Deep Fried の恐れ)",
+    "targets": [
+      {
+        "axis": "negative",
+        "tag": "blurry"
+      }
+    ],
+    "fix": {
+      "action": "replace_tag",
+      "target": {
+        "axis": "negative",
+        "tag": "blurry"
+      },
+      "to": {
+        "name": "blurry",
+        "weight": 1.5
+      }
+    }
+  },
+  {
+    "rule": "conflict",
+    "severity": "info",
+    "message": "「smile」は「light smile」に含まれる表現です(重ねは安定化にもなりますが過積載に注意)",
+    "targets": [
+      {
+        "axis": "expression",
+        "tag": "smile"
+      },
+      {
+        "axis": "expression",
+        "tag": "light smile"
+      }
+    ],
+    "fix": {
+      "action": "choose_remove",
+      "options": [
+        {
+          "axis": "expression",
+          "tag": "smile"
+        },
+        {
+          "axis": "expression",
+          "tag": "light smile"
+        }
+      ]
+    }
+  }
+]
