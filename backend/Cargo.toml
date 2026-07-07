@@ -37,6 +37,9 @@ clap = { version = "4", features = ["derive", "env"] }
 # Unicode 正規化 (検索クエリの NFKC。pipeline の ja_norm 規約と揃える)
 unicode-normalization = "0.1"
 
+# CLIP トークンカウント (OpenAI CLIP BPE 互換、vocab 同梱。encode は BOS/EOS を含まない)
+instant-clip-tokenizer = "0.1"
+
 # ログ
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
