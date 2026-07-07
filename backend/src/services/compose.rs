@@ -56,9 +56,17 @@ pub struct TokenInfo {
 }
 
 #[derive(Debug, Serialize)]
+pub struct NegativeTokens {
+    pub total: usize,
+    pub chunks: Vec<usize>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct ComposeOutput {
     pub prompt: String,
+    pub negative: String,
     pub tokens: TokenInfo,
+    pub negative_tokens: NegativeTokens,
 }
 
 /// 正準化・重み解決済みのタグ
@@ -139,8 +147,67 @@ pub fn compose<S: BuildHasher>(
         .collect::<Vec<_>>()
         .join(", ");
     let tokens = count_tag_sequence(ordered.iter().map(|t| t.name.as_str()));
+    let (negative, negative_tokens) = compose_negative(slots, ctx);
 
-    Ok(ComposeOutput { prompt, tokens })
+    Ok(ComposeOutput {
+        prompt,
+        negative,
+        tokens,
+        negative_tokens,
+    })
+}
+
+/// negative を直列化する: プリセット文字列(そのまま)+ ユーザー negative(正準化・重複除去・
+/// エスケープ・重み)。プリセット文字列とユーザータグ間の重複除去は行わない
+/// (パースしない方針。M2 設計 §2)。計数は実体テキスト(重み記法を剥がした文字列)で行う
+fn compose_negative<S: BuildHasher>(
+    slots: &HashMap<String, Vec<SlotTagIn>, S>,
+    ctx: &ComposeContext<'_>,
+) -> (String, NegativeTokens) {
+    let mut neg_seen: HashSet<String> = HashSet::new();
+    let user_negative: Vec<ResolvedTag> = slots
+        .get("negative")
+        .map(|tags| {
+            tags.iter()
+                .filter_map(|t| {
+                    let name = canonical_name(&t.name, ctx.aliases);
+                    neg_seen.insert(name.clone()).then_some(ResolvedTag {
+                        name,
+                        weight: t.weight,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let user_rendered = user_negative
+        .iter()
+        .map(render_tag)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let negative = match (
+        ctx.preset.negative_preset.is_empty(),
+        user_rendered.is_empty(),
+    ) {
+        (true, _) => user_rendered.clone(),
+        (false, true) => ctx.preset.negative_preset.clone(),
+        (false, false) => format!("{}, {}", ctx.preset.negative_preset, user_rendered),
+    };
+
+    // 計数は実体テキスト: プリセットは重み記法を剥がし、ユーザー分は正準名を連結
+    let mut neg_raw = strip_weight_syntax(&ctx.preset.negative_preset);
+    for t in &user_negative {
+        if !neg_raw.is_empty() {
+            neg_raw.push_str(", ");
+        }
+        neg_raw.push_str(&t.name);
+    }
+    let neg_total = tokens::count(&neg_raw);
+    let negative_tokens = NegativeTokens {
+        total: neg_total,
+        chunks: chunk_counts(neg_total),
+    };
+    (negative, negative_tokens)
 }
 
 /// タグ名を正準化する: normalize(NFKC・小文字・_→スペース等)→ エイリアス解決(未登録は素通し)
@@ -209,6 +276,49 @@ fn escape_tag(name: &str) -> String {
             out.push('\\');
         }
         out.push(c);
+    }
+    out
+}
+
+/// A1111 の重み記法を剥がして CLIP に渡る実体テキストへ変換する(`negative_preset` の計数用)
+/// - 未エスケープの ( ) [ ] を除去し、閉じ括弧直前の :数値 を落とす。
+///   A1111 自身が未エスケープ括弧を強調構文として解釈する(リテラル括弧は \( 必須)ため、
+///   括弧を一律に剥がすのが実機の挙動に忠実(深さ追跡は不要)
+/// - \( 等のエスケープは実体の文字として残す(\ は除去)。"re:zero" のような数値でないコロンは保存
+/// - 単層のみ対応(seeds のプリセット文字列が対象。入れ子は想定外)
+fn strip_weight_syntax(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut escaped = false;
+    // '(' 内で ':' を見たら数値を保留し、閉じ括弧なら捨て、数値以外が来たら書き戻す
+    let mut colon_buf: Option<String> = None;
+    for c in text.chars() {
+        if escaped {
+            out.push(c);
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => escaped = true,
+            '(' | '[' => {}
+            ')' | ']' => colon_buf = None,
+            ':' => colon_buf = Some(String::new()),
+            _ => {
+                if let Some(buf) = &mut colon_buf {
+                    if c.is_ascii_digit() || c == '.' {
+                        buf.push(c);
+                        continue;
+                    }
+                    out.push(':');
+                    out.push_str(buf);
+                    colon_buf = None;
+                }
+                out.push(c);
+            }
+        }
+    }
+    if let Some(buf) = &colon_buf {
+        out.push(':');
+        out.push_str(buf);
     }
     out
 }
@@ -478,5 +588,55 @@ mod tests {
         let out = compose_tail(&HashMap::new());
         assert_eq!(out.prompt, "masterpiece, best quality");
         assert!(out.tokens.total > 0);
+    }
+
+    #[test]
+    fn negativeはプリセットにユーザータグを追記して出力する() {
+        let s = slots(&[("negative", vec![tag("extra fingers"), wtag("blurry", 1.3)])]);
+        let out = compose_tail(&s);
+        assert_eq!(
+            out.negative,
+            "lowres, (worst quality, bad quality:1.2), extra fingers, (blurry:1.3)"
+        );
+    }
+
+    #[test]
+    fn ユーザーnegativeが空ならプリセットのみを出力する() {
+        let out = compose_tail(&HashMap::new());
+        assert_eq!(out.negative, "lowres, (worst quality, bad quality:1.2)");
+    }
+
+    #[test]
+    fn negative_tokensは重み記法を剥がした実体テキストで計数する() {
+        // 実体 = "lowres, worst quality, bad quality" (重み括弧と :1.2 は CLIP に渡らない)
+        let out = compose_tail(&HashMap::new());
+        let raw = "lowres, worst quality, bad quality";
+        assert_eq!(
+            out.negative_tokens.total,
+            crate::services::tokens::count(raw)
+        );
+        assert!(!out.negative_tokens.chunks.is_empty());
+    }
+
+    #[test]
+    fn 重みストリッパーは括弧と重みを剥がしエスケープとコロン語を保存する() {
+        assert_eq!(
+            strip_weight_syntax("lowres, (worst quality, bad quality:1.2)"),
+            "lowres, worst quality, bad quality"
+        );
+        assert_eq!(strip_weight_syntax("re:zero"), "re:zero");
+        assert_eq!(
+            strip_weight_syntax("watercolor \\(medium\\)"),
+            "watercolor (medium)"
+        );
+        assert_eq!(
+            strip_weight_syntax("(simple background)"),
+            "simple background"
+        );
+        // 未エスケープ括弧は A1111 が構文として解釈するため剥がすのが実機に忠実
+        assert_eq!(strip_weight_syntax("foo (bar)"), "foo bar");
+        // 括弧外・数値でないコロンはそのまま保存される
+        assert_eq!(strip_weight_syntax("foo:1.2, bar"), "foo:1.2, bar");
+        assert_eq!(strip_weight_syntax("(foo:bar)"), "foo:bar");
     }
 }
