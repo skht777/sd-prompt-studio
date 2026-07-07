@@ -328,3 +328,22 @@ def test_metaに件数と生成時刻が記録される(db_full):
 
     keys = {r[0] for r in db_full.execute("SELECT key FROM meta")}
     assert {"generated_at", "mini", "count_tags", "count_aliases", "count_translations"} <= keys
+
+
+def test_規模検証は全テーブルの閾値違反を報告する(db_full):
+    errors = build_catalog.check_scale(db_full, mini=False)
+
+    assert any(e.startswith("tags:") for e in errors)
+    assert any(e.startswith("aliases:") for e in errors)
+    assert any(e.startswith("translations:") for e in errors)
+
+
+def test_metaの値が実件数と一致する(db_full):
+    build_catalog.write_build_meta(db_full, mini=True)
+
+    meta = dict(db_full.execute("SELECT key, value FROM meta"))
+    assert meta["mini"] == "1"
+    assert meta["count_tags"] == "20"
+    assert meta["count_aliases"] == "19"
+    assert meta["count_translations"] == "8"
+    assert "T" in meta["generated_at"]  # ISO 8601 形式
