@@ -1,15 +1,19 @@
-//! 文法エンジン(compose)— M2a プリセット駆動版
+//! 文法エンジン(compose)— M2b 正準化/直列化分離版
 //!
 //! スロット構造をモデルプリセットの学習順に直列化する(spec-product §2.2-2.3 / M2 設計 §2)。
+//! validate(M2b)は「正準化後の slots」を入力とするため(M2 設計 §6)、本モジュールは
+//! `canonicalize()`(正準化: エイリアス解決・重複除去・品質重複除外)と
+//! `serialize_board()`(直列化: `quality_position` 適用・重み描画・トークン計数)に分割する。
+//! `compose()` は両者の合成として外部挙動を完全に維持する。
 //! - 順序: `preset.slot_order`(quality エントリは無視)+ `other` をコンテンツ末尾に固定。
 //!   品質タグの配置は `quality_position`(tail/head/both)が正
 //! - エイリアス正準化(normalize → antecedent→consequent、未登録は素通し)で表記ゆれを吸収し、
 //!   スロット横断の重複を直列化順の先勝ちで除去(weight も先勝ち)。
-//!   プリセット品質タグと重複するユーザータグは落とす(品質セットはプリセットの正)
+//!   プリセット品質タグと重複するユーザータグは落とす(品質セットはプリセットの正)。
+//!   落ちたタグも `included: false` で `CanonicalBoard` に残す(検証対象のため)
 //! - 重み `(name:w)` を付与(1.0 は素通し、小数は最大2桁・末尾0除去)
 //! - トークンカウントは CLIP に渡る実体テキスト(重み記法・エスケープなしのタグ名)で行う。
 //!   `per_tag` は prefix 差分コスト(sum = total 厳密。M1c の意味論を維持)
-//! - negative の直列化は本ファイル内の negative 系関数(Task 6)が担う
 
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
@@ -17,7 +21,10 @@ use std::hash::BuildHasher;
 use serde::{Deserialize, Serialize};
 
 use crate::services::presets::{ModelPreset, QualityPosition};
-use crate::services::tag_text;
+use crate::services::tag_text::{
+    canonical_name, chunk_counts, count_tag_sequence, escape_tag, format_weight, split_tags,
+    strip_weight_syntax,
+};
 use crate::services::tokens;
 
 // 公開パス互換のため(routers・統合テストの services::compose::{PerTag,TokenInfo} 参照を壊さない)
@@ -57,18 +64,35 @@ pub struct ComposeOutput {
     pub negative_tokens: NegativeTokens,
 }
 
-/// 正準化・重み解決済みのタグ
-struct ResolvedTag {
-    name: String,
-    weight: Option<f64>,
+/// 正準化済みのタグ1個(compose と validate が共有する中間表現。M2b 設計 §6)
+/// - `source` はリクエスト時の表記。Warning の targets はこの表記で返す(UI スロットと一致)
+/// - `included` が false のタグ(横断重複・品質重複)は直列化に載らないが検証対象には残る
+#[derive(Debug, Clone)]
+pub struct CanonicalTag {
+    pub axis: String,
+    pub source: String,
+    pub name: String,
+    pub weight: Option<f64>,
+    pub included: bool,
 }
 
-/// スロット構造をプリセット駆動で直列化してトークン情報を返す
-pub fn compose<S: BuildHasher>(
+/// 正準化済みボード。`canonicalize()` の出力で、`serialize_board()` と `validate()` の入力
+#[derive(Debug)]
+pub struct CanonicalBoard {
+    /// 直列化順(`slot_order` → other)の全コンテンツタグ
+    pub content: Vec<CanonicalTag>,
+    /// ユーザー negative(重複は included=false)
+    pub negative: Vec<CanonicalTag>,
+    /// プリセット品質タグ(正準名)
+    pub quality: Vec<String>,
+}
+
+/// スロット構造を正準化する: エイリアス正準化 → スロット横断の重複除去(先勝ち)→
+/// プリセット品質タグと重複するユーザータグの除外。除外タグも included=false で保持する
+pub fn canonicalize<S: BuildHasher>(
     slots: &HashMap<String, Vec<SlotTagIn>, S>,
     ctx: &ComposeContext<'_>,
-) -> Result<ComposeOutput, ComposeError> {
-    // 直列化順 = slot_order(quality を除く)+ other(コンテンツ末尾固定)
+) -> Result<CanonicalBoard, ComposeError> {
     let positive_order: Vec<&str> = ctx
         .preset
         .slot_order
@@ -88,89 +112,137 @@ pub fn compose<S: BuildHasher>(
         return Err(ComposeError::UnknownSlot((*key).clone()));
     }
 
-    // 品質タグはプリセット文字列を個別タグに分解して注入する(per_tag にも1タグずつ載る)。
-    // ユーザータグとの重複判定を正規形どうしで行うため、品質側も正準化を通す
-    let quality: Vec<ResolvedTag> = tag_text::split_tags(&ctx.preset.quality_tags)
-        .into_iter()
-        .map(|name| ResolvedTag {
-            name: tag_text::canonical_name(&name, ctx.aliases),
-            weight: None,
-        })
+    // 品質タグはプリセット文字列を個別タグに分解し、重複判定を正規形どうしで行うため正準化する
+    let quality: Vec<String> = split_tags(&ctx.preset.quality_tags)
+        .iter()
+        .map(|name| canonical_name(name, ctx.aliases))
         .collect();
-    let quality_names: HashSet<&str> = quality.iter().map(|t| t.name.as_str()).collect();
+    let quality_names: HashSet<&str> = quality.iter().map(String::as_str).collect();
 
-    // ユーザータグ: 正準化 → 横断重複除去(先勝ち)→ 品質タグとの重複除去
     let mut seen: HashSet<String> = HashSet::new();
-    let mut content: Vec<ResolvedTag> = Vec::new();
+    let mut content: Vec<CanonicalTag> = Vec::new();
     for axis in &positive_order {
         let Some(tags) = slots.get(*axis) else {
             continue;
         };
         for t in tags {
-            let name = tag_text::canonical_name(&t.name, ctx.aliases);
-            if quality_names.contains(name.as_str()) || !seen.insert(name.clone()) {
-                continue;
-            }
-            content.push(ResolvedTag {
+            let name = canonical_name(&t.name, ctx.aliases);
+            let included = !quality_names.contains(name.as_str()) && seen.insert(name.clone());
+            content.push(CanonicalTag {
+                axis: (*axis).to_string(),
+                source: t.name.clone(),
                 name,
                 weight: t.weight,
+                included,
             });
         }
     }
 
-    // quality_position に従って結合(spec §1: 配置は quality_position が正)
-    let ordered: Vec<&ResolvedTag> = match ctx.preset.quality_position {
-        QualityPosition::Tail => content.iter().chain(quality.iter()).collect(),
-        QualityPosition::Head => quality.iter().chain(content.iter()).collect(),
-        QualityPosition::Both => quality
-            .iter()
-            .chain(content.iter())
-            .chain(quality.iter())
-            .collect(),
-    };
-
-    let prompt = ordered
-        .iter()
-        .map(|t| render_tag(t))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let tokens = tag_text::count_tag_sequence(ordered.iter().map(|t| t.name.as_str()));
-    let (negative, negative_tokens) = compose_negative(slots, ctx);
-
-    Ok(ComposeOutput {
-        prompt,
-        negative,
-        tokens,
-        negative_tokens,
-    })
-}
-
-/// negative を直列化する: プリセット文字列(そのまま)+ ユーザー negative(正準化・重複除去・
-/// エスケープ・重み)。プリセット文字列とユーザータグ間の重複除去は行わない
-/// (パースしない方針。M2 設計 §2)。計数は実体テキスト(重み記法を剥がした文字列)で行う
-fn compose_negative<S: BuildHasher>(
-    slots: &HashMap<String, Vec<SlotTagIn>, S>,
-    ctx: &ComposeContext<'_>,
-) -> (String, NegativeTokens) {
     let mut neg_seen: HashSet<String> = HashSet::new();
-    let user_negative: Vec<ResolvedTag> = slots
+    let negative: Vec<CanonicalTag> = slots
         .get("negative")
         .map(|tags| {
             tags.iter()
-                .filter_map(|t| {
-                    let name = tag_text::canonical_name(&t.name, ctx.aliases);
-                    neg_seen.insert(name.clone()).then_some(ResolvedTag {
+                .map(|t| {
+                    let name = canonical_name(&t.name, ctx.aliases);
+                    let included = neg_seen.insert(name.clone());
+                    CanonicalTag {
+                        axis: "negative".to_string(),
+                        source: t.name.clone(),
                         name,
                         weight: t.weight,
-                    })
+                        included,
+                    }
                 })
                 .collect()
         })
         .unwrap_or_default();
 
+    Ok(CanonicalBoard {
+        content,
+        negative,
+        quality,
+    })
+}
+
+/// 直列化順のエントリ(参照ビュー)
+#[derive(Debug, Clone, Copy)]
+pub struct OrderedEntry<'a> {
+    pub axis: &'a str,
+    pub source: &'a str,
+    pub name: &'a str,
+    pub weight: Option<f64>,
+}
+
+/// 直列化順(`quality_position` 適用後)のエントリ列。
+/// prompt 描画・`per_tag` 計数・検証の位置計算が共有する唯一の順序定義(`per_tag` と同順が契約)
+#[must_use]
+pub fn ordered_entries<'a>(
+    board: &'a CanonicalBoard,
+    preset: &ModelPreset,
+) -> Vec<OrderedEntry<'a>> {
+    let content: Vec<OrderedEntry<'a>> = board
+        .content
+        .iter()
+        .filter(|t| t.included)
+        .map(|t| OrderedEntry {
+            axis: &t.axis,
+            source: &t.source,
+            name: &t.name,
+            weight: t.weight,
+        })
+        .collect();
+    let quality: Vec<OrderedEntry<'a>> = board
+        .quality
+        .iter()
+        .map(|n| OrderedEntry {
+            axis: "quality",
+            source: n,
+            name: n,
+            weight: None,
+        })
+        .collect();
+    match preset.quality_position {
+        QualityPosition::Tail => [content, quality].concat(),
+        QualityPosition::Head => [quality, content].concat(),
+        QualityPosition::Both => [quality.clone(), content, quality].concat(),
+    }
+}
+
+/// 正準化済みボードを直列化してトークン情報を返す
+#[must_use]
+pub fn serialize_board(board: &CanonicalBoard, ctx: &ComposeContext<'_>) -> ComposeOutput {
+    let ordered = ordered_entries(board, ctx.preset);
+    let prompt = ordered
+        .iter()
+        .map(|e| render_tag(e.name, e.weight))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let tokens = count_tag_sequence(ordered.iter().map(|e| e.name));
+    let (negative, negative_tokens) = compose_negative(board, ctx);
+    ComposeOutput {
+        prompt,
+        negative,
+        tokens,
+        negative_tokens,
+    }
+}
+
+/// スロット構造をプリセット駆動で直列化してトークン情報を返す(`canonicalize` + `serialize_board`)
+pub fn compose<S: BuildHasher>(
+    slots: &HashMap<String, Vec<SlotTagIn>, S>,
+    ctx: &ComposeContext<'_>,
+) -> Result<ComposeOutput, ComposeError> {
+    Ok(serialize_board(&canonicalize(slots, ctx)?, ctx))
+}
+
+/// negative を直列化する: プリセット文字列(そのまま)+ ユーザー negative(正準化・重複除去・
+/// エスケープ・重み)。プリセット文字列とユーザータグ間の重複除去は行わない(M2 設計 §2)
+fn compose_negative(board: &CanonicalBoard, ctx: &ComposeContext<'_>) -> (String, NegativeTokens) {
+    let user_negative: Vec<&CanonicalTag> = board.negative.iter().filter(|t| t.included).collect();
     let user_rendered = user_negative
         .iter()
-        .map(render_tag)
+        .map(|t| render_tag(&t.name, t.weight))
         .collect::<Vec<_>>()
         .join(", ");
     let negative = match (
@@ -183,7 +255,7 @@ fn compose_negative<S: BuildHasher>(
     };
 
     // 計数は実体テキスト: プリセットは重み記法を剥がし、ユーザー分は正準名を連結
-    let mut neg_raw = tag_text::strip_weight_syntax(&ctx.preset.negative_preset);
+    let mut neg_raw = strip_weight_syntax(&ctx.preset.negative_preset);
     for t in &user_negative {
         if !neg_raw.is_empty() {
             neg_raw.push_str(", ");
@@ -193,15 +265,15 @@ fn compose_negative<S: BuildHasher>(
     let neg_total = tokens::count(&neg_raw);
     let negative_tokens = NegativeTokens {
         total: neg_total,
-        chunks: tag_text::chunk_counts(neg_total),
+        chunks: chunk_counts(neg_total),
     };
     (negative, negative_tokens)
 }
 
 /// タグ1個をエスケープ+重み記法で描画する
-fn render_tag(t: &ResolvedTag) -> String {
-    let escaped = tag_text::escape_tag(&t.name);
-    match tag_text::format_weight(t.weight) {
+fn render_tag(name: &str, weight: Option<f64>) -> String {
+    let escaped = escape_tag(name);
+    match format_weight(weight) {
         Some(w) => format!("({escaped}:{w})"),
         None => escaped,
     }
@@ -518,5 +590,68 @@ mod tests {
         let out = compose_tail(&s);
         assert_eq!(out.tokens.total, 78);
         assert_eq!(out.tokens.chunks, vec![75, 3]);
+    }
+
+    #[test]
+    fn canonicalizeは重複タグをincluded_falseで保持しsourceに元表記を残す() {
+        let s = slots(&[
+            ("expression", vec![wtag("smile", 0.8)]),
+            (
+                "attire",
+                vec![tag("Seifuku"), tag("school uniform"), tag("masterpiece")],
+            ),
+        ]);
+        let p = preset(QualityPosition::Tail);
+        let a = aliases();
+        let board = canonicalize(
+            &s,
+            &ComposeContext {
+                preset: &p,
+                aliases: &a,
+            },
+        )
+        .unwrap();
+        let by_source: Vec<(&str, &str, bool)> = board
+            .content
+            .iter()
+            .map(|t| (t.source.as_str(), t.name.as_str(), t.included))
+            .collect();
+        assert_eq!(
+            by_source,
+            [
+                ("smile", "smile", true),
+                ("Seifuku", "school uniform", true),
+                // エイリアス経由の先勝ちで重複、プリセット品質タグと重複 — いずれも保持される
+                ("school uniform", "school uniform", false),
+                ("masterpiece", "masterpiece", false),
+            ]
+        );
+        assert_eq!(board.quality, ["masterpiece", "best quality"]);
+    }
+
+    #[test]
+    fn ordered_entriesはper_tagと同順で品質を配置する() {
+        let s = slots(&[("expression", vec![tag("smile")])]);
+        let p = preset(QualityPosition::Both);
+        let a = aliases();
+        let ctx = ComposeContext {
+            preset: &p,
+            aliases: &a,
+        };
+        let board = canonicalize(&s, &ctx).unwrap();
+        let names: Vec<&str> = ordered_entries(&board, &p).iter().map(|e| e.name).collect();
+        assert_eq!(
+            names,
+            [
+                "masterpiece",
+                "best quality",
+                "smile",
+                "masterpiece",
+                "best quality"
+            ]
+        );
+        let out = serialize_board(&board, &ctx);
+        let per: Vec<&str> = out.tokens.per_tag.iter().map(|p| p.tag.as_str()).collect();
+        assert_eq!(names, per);
     }
 }
