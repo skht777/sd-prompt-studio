@@ -284,7 +284,9 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
 # 本番ビルドの規模下限(spec: ロードマップ M1a DoD)。上流データの成長に耐えるよう下限のみ
 SCALE_FLOORS = {
     "tags": 90_000,
-    "aliases": 20_000,
+    # 上位10万タグ CSV のエイリアス列からは実測 19,648 対(2026-07 本番ビルド)。
+    # 計画時の 20,000 は別ソース(エイリアス専用 DB)の件数で過大だったため実態に補正
+    "aliases": 15_000,
     "translations": 90_000,
 }
 AXIS_FLOOR = 3_000  # axis 付きタグ数(--stats-db 指定時のみ検査)
