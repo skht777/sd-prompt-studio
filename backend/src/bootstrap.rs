@@ -12,6 +12,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(crate::routers::decompose::router())
         .merge(crate::routers::health::router())
         .merge(crate::routers::presets::router())
+        .merge(crate::routers::recipes::router())
         .merge(crate::routers::tags::router())
         .with_state(state);
 
