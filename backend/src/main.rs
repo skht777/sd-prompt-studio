@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use clap::Parser;
 use sd_prompt_studio_backend::services::catalog::Catalog;
+use sd_prompt_studio_backend::services::presets::{PresetRegistry, SlotSeeds};
 use sd_prompt_studio_backend::state::AppState;
 
 #[derive(Parser)]
@@ -16,6 +19,10 @@ struct Cli {
     /// catalog.sqlite のパス (pipeline で生成)
     #[arg(long, env = "CATALOG_PATH", default_value = "../data/catalog.sqlite")]
     catalog: std::path::PathBuf,
+
+    /// seeds ディレクトリ (モデルプリセット・静的シード)
+    #[arg(long, env = "SEEDS_DIR", default_value = "../seeds")]
+    seeds: std::path::PathBuf,
 }
 
 #[tokio::main]
@@ -37,8 +44,31 @@ async fn main() -> anyhow::Result<()> {
             cli.catalog.display()
         );
     }
+
+    // プリセット・静的シードは起動時ロード(不正 YAML は起動エラー — 機能の中核のため縮退しない)
+    let presets = PresetRegistry::load(&cli.seeds.join("models"))
+        .map_err(|e| anyhow::anyhow!("プリセットのロードに失敗: {e}"))?;
+    let slot_seeds = SlotSeeds::load(&cli.seeds.join("slots"))
+        .map_err(|e| anyhow::anyhow!("静的シードのロードに失敗: {e}"))?;
+    tracing::info!("プリセット {} 件をロード", presets.all().len());
+
+    let catalog = Catalog::new(cli.catalog);
+    // aliases は catalog 由来。catalog 不在時は空マップで縮退(検索 API と同じ縮退方針)
+    let aliases = match catalog.load_aliases() {
+        Ok(map) => {
+            tracing::info!("エイリアス {} 対をロード", map.len());
+            map
+        }
+        Err(e) => {
+            tracing::warn!("エイリアスをロードできません({e})。正準化なしで起動します");
+            std::collections::HashMap::new()
+        }
+    };
     let state = AppState {
-        catalog: Catalog::new(cli.catalog),
+        catalog,
+        presets: Arc::new(presets),
+        slot_seeds: Arc::new(slot_seeds),
+        aliases: Arc::new(aliases),
     };
     let app = sd_prompt_studio_backend::bootstrap::build_app(state);
 

@@ -157,6 +157,17 @@ impl Catalog {
             .collect::<Result<Vec<String>, _>>()?;
         Ok(Some(detail))
     }
+
+    /// aliases 全対(antecedent → consequent)をロードする。
+    /// 起動時に1回呼び、compose のエイリアス正準化に使う(M2 設計: 起動時ロード方式)
+    pub fn load_aliases(&self) -> Result<std::collections::HashMap<String, String>, CatalogError> {
+        let conn = self.open()?;
+        let mut stmt = conn.prepare("SELECT antecedent, consequent FROM aliases")?;
+        let map = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(map)
+    }
 }
 
 /// スロット軸 → カタログ問い合わせ条件(spec-m1 §2 のマッピング表)。
@@ -407,5 +418,15 @@ mod tests {
         let catalog = Catalog::new(&cat.path);
 
         assert!(catalog.tag_detail("no such tag").unwrap().is_none());
+    }
+
+    #[test]
+    fn エイリアス全対をロードできる() {
+        let cat = build_test_catalog();
+        let map = Catalog::new(&cat.path).load_aliases().unwrap();
+        assert_eq!(
+            map.get("seifuku").map(String::as_str),
+            Some("school uniform")
+        );
     }
 }
