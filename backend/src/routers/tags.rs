@@ -1,6 +1,6 @@
 //! タグ検索・詳細 API
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -14,7 +14,9 @@ const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/tags/search", get(search))
+    Router::new()
+        .route("/tags/search", get(search))
+        .route("/tags/{name}", get(detail))
 }
 
 #[derive(Deserialize)]
@@ -37,6 +39,29 @@ async fn search(State(state): State<AppState>, Query(p): Query<SearchParams>) ->
             StatusCode::BAD_REQUEST,
             "unknown-axis",
             &format!("不明な軸フィルタ: {axis}"),
+        ),
+        Ok(Err(e)) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "catalog-error",
+            &e.to_string(),
+        ),
+        Err(e) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "catalog-error",
+            &e.to_string(),
+        ),
+    }
+}
+
+/// GET /api/tags/{name}
+async fn detail(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let catalog = state.catalog.clone();
+    match tokio::task::spawn_blocking(move || catalog.tag_detail(&name)).await {
+        Ok(Ok(Some(d))) => Json(d).into_response(),
+        Ok(Ok(None)) => error_response(
+            StatusCode::NOT_FOUND,
+            "tag-not-found",
+            "タグが見つかりません",
         ),
         Ok(Err(e)) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -114,8 +139,24 @@ mod tests {
 
     #[tokio::test]
     async fn limitは上限200に丸められる() {
-        // 上限超の指定でもエラーにならず 200 で返る(丸め自体は結果件数では観測できないため疎通のみ)
+        // 上限超の指定でもエラーにならず 200 で返る(丸め自体は結果件数では観測できないため�soup通のみ)
         let (status, _) = get_json("/api/tags/search?q=uniform&limit=10000").await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn タグ詳細APIが404とtag_not_foundを返す() {
+        let (status, json) = get_json("/api/tags/no%20such%20tag").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(json["code"], "tag-not-found");
+    }
+
+    #[tokio::test]
+    async fn タグ詳細APIがエイリアス込みで返す() {
+        let (status, json) = get_json("/api/tags/school%20uniform").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["aliases"][0], "seifuku");
     }
 }

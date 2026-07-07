@@ -33,6 +33,17 @@ pub struct TagHit {
     pub matched_via: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct TagDetail {
+    pub name: String,
+    pub ja: Option<String>,
+    pub ja_source: Option<String>,
+    pub axis: Option<String>,
+    pub category: i64,
+    pub post_count: i64,
+    pub aliases: Vec<String>,
+}
+
 /// catalog.sqlite への読み取り専用アクセサ。
 /// 接続はリクエストごとに開く(読み取り専用のため軽量。遅ければプール化を検討)
 #[derive(Clone)]
@@ -102,6 +113,49 @@ impl Catalog {
             );
             collect_hits(&conn, &sql, rusqlite::params![q, limit], &q)
         }
+    }
+
+    /// タグ詳細を返す。エイリアス名・underscore 表記は正準タグへ名寄せする
+    pub fn tag_detail(&self, name: &str) -> Result<Option<TagDetail>, CatalogError> {
+        let normalized = query_norm::normalize_query(name);
+        let conn = self.open()?;
+        let canonical = match conn.query_row(
+            "SELECT consequent FROM aliases WHERE antecedent = ?1",
+            [&normalized],
+            |r| r.get::<_, String>(0),
+        ) {
+            Ok(c) => c,
+            Err(rusqlite::Error::QueryReturnedNoRows) => normalized,
+            Err(e) => return Err(e.into()),
+        };
+        let base = conn.query_row(
+            "SELECT t.name, tr.ja, tr.source, t.axis, t.category, t.post_count
+             FROM tags t LEFT JOIN translations tr ON tr.tag = t.name
+             WHERE t.name = ?1",
+            [&canonical],
+            |row| {
+                Ok(TagDetail {
+                    name: row.get(0)?,
+                    ja: row.get(1)?,
+                    ja_source: row.get(2)?,
+                    axis: row.get(3)?,
+                    category: row.get(4)?,
+                    post_count: row.get(5)?,
+                    aliases: Vec::new(),
+                })
+            },
+        );
+        let mut detail = match base {
+            Ok(d) => d,
+            Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let mut stmt = conn
+            .prepare("SELECT antecedent FROM aliases WHERE consequent = ?1 ORDER BY antecedent")?;
+        detail.aliases = stmt
+            .query_map([&canonical], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(Some(detail))
     }
 }
 
@@ -320,5 +374,38 @@ mod tests {
             catalog.search("smile", Some("quality"), 50),
             Err(CatalogError::UnknownAxis(a)) if a == "quality"
         ));
+    }
+
+    #[test]
+    fn タグ詳細をエイリアス一覧付きで取得できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let d = catalog.tag_detail("school uniform").unwrap().unwrap();
+
+        assert_eq!(d.ja.as_deref(), Some("学校制服"));
+        assert_eq!(d.aliases, ["seifuku"]);
+        assert_eq!(d.axis.as_deref(), Some("attire"));
+    }
+
+    #[test]
+    fn エイリアス名は正準タグへ名寄せされる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let d = catalog.tag_detail("seifuku").unwrap().unwrap();
+        assert_eq!(d.name, "school uniform");
+
+        // underscore 表記も正規化で吸収する
+        let d2 = catalog.tag_detail("school_uniform").unwrap().unwrap();
+        assert_eq!(d2.name, "school uniform");
+    }
+
+    #[test]
+    fn 存在しないタグはNoneを返す() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(catalog.tag_detail("no such tag").unwrap().is_none());
     }
 }
