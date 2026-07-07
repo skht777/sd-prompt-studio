@@ -291,7 +291,7 @@ mod tests {
         let cat = build_test_catalog();
         let catalog = Catalog::new(&cat.path);
 
-        // "s" を含む3文字以上: "smile" 等 … ここでは FTS の3文字クエリ "sch" で1件のみ
+        // "uniform" は school uniform のみにヒットするため limit 1 で件数制限を観測する
         let hits = catalog.search("uniform", None, 1).unwrap();
         assert_eq!(hits.len(), 1);
     }
