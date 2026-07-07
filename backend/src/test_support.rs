@@ -1,0 +1,62 @@
+//! テスト用のミニカタログ組み立てヘルパ(規約 `04_testing`: tempfile + 最小スキーマ共有)
+//!
+//! スキーマは `pipeline/catalog_schema.sql`(凍結版)をそのまま適用し、
+//! pipeline の fixtures と同等の内容(かな展開込み)を投入する。
+
+use std::path::PathBuf;
+
+use rusqlite::Connection;
+use tempfile::TempDir;
+
+pub(crate) struct TestCatalog {
+    /// Drop でディレクトリごと削除される
+    _dir: TempDir,
+    pub(crate) path: PathBuf,
+}
+
+pub(crate) fn build_test_catalog() -> TestCatalog {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("catalog.sqlite");
+    let conn = Connection::open(&path).expect("open");
+    conn.execute_batch(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../pipeline/catalog_schema.sql"
+    )))
+    .expect("schema");
+    conn.execute_batch(
+        r"
+        INSERT INTO tags(name, category, axis, post_count) VALUES
+          ('1girl', 0, NULL, 4114588),
+          ('school uniform', 0, 'attire', 832265),
+          ('smile', 0, 'expression', 1893401),
+          ('serafuku', 0, 'attire', 300000),
+          ('classroom', 0, 'location', 120000),
+          ('wlop', 1, NULL, 7806),
+          ('hatsune miku', 4, NULL, 110000),
+          ('^_^', 0, 'expression', 71068);
+
+        INSERT INTO aliases(antecedent, consequent) VALUES
+          ('seifuku', 'school uniform'),
+          ('miku hatsune', 'hatsune miku');
+
+        INSERT INTO translations(tag, ja, ja_norm, source) VALUES
+          ('school uniform', '学校制服', '学校制服', 'manual'),
+          ('smile', '笑顔', '笑顔', 'manual'),
+          ('serafuku', 'セーラー服', 'せーらー服', 'machine');
+
+        -- rowid = tags.rowid 契約(M1a 凍結)。aliases 列はエイリアス + かな展開
+        INSERT INTO search_index(rowid, name, ja_norm, aliases)
+        SELECT t.rowid, t.name,
+               COALESCE((SELECT ja_norm FROM translations tr WHERE tr.tag = t.name), ''),
+               CASE t.name
+                 WHEN 'school uniform' THEN 'seifuku せいふく'
+                 WHEN 'hatsune miku' THEN 'miku hatsune みくはつね'
+                 WHEN 'serafuku' THEN 'せらふく'
+                 ELSE ''
+               END
+        FROM tags t;
+        ",
+    )
+    .expect("fixture rows");
+    TestCatalog { _dir: dir, path }
+}

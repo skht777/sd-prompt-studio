@@ -2,4 +2,5 @@
 //!
 //! M2 以降でモジュールを追加する: compose / validate / recipes
 
+pub mod catalog;
 pub mod query_norm;
