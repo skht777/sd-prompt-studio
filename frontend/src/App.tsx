@@ -1,12 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { TagCatalog } from "./components/TagCatalog";
 import { healthQueryOptions } from "./hooks/api/health";
-import { useSlotStore } from "./stores/slotStore";
-import { routeTag } from "./utils/slotRouting";
+import BuilderPage from "./pages/BuilderPage";
 
 export function App() {
   const health = useQuery(healthQueryOptions());
-  const addTag = useSlotStore((s) => s.addTag);
 
   return (
     <div className="flex h-screen flex-col">
@@ -25,12 +22,7 @@ export function App() {
           )}
         </span>
       </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[290px_1fr]">
-        <TagCatalog onSelect={(hit) => addTag(routeTag(hit), hit.name)} />
-        <main className="p-6 text-sm text-muted">
-          スロットボードは M1c で実装します。左のカタログからタグを検索できます。
-        </main>
-      </div>
+      <BuilderPage />
     </div>
   );
 }

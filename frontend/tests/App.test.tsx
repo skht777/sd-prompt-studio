@@ -23,7 +23,7 @@ describe("App", () => {
       }),
     );
     renderApp();
-    expect(screen.getByRole("heading")).toHaveTextContent("sd-prompt-studio");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("sd-prompt-studio");
   });
 
   it("バックエンド接続成功時にバージョンを表示する", async () => {
