@@ -28,6 +28,8 @@ COPY --from=frontend /build/dist ./static
 # seeds (モデルプリセット・静的シード) — 起動時に必須ロードされる
 COPY seeds ./seeds
 ENV SEEDS_DIR=/app/seeds
+# WORKDIR /app からは既定値 ../data が /data に解決されてしまうため、両 DB とも明示する
+ENV CATALOG_PATH=/app/data/catalog.sqlite
 RUN mkdir -p /app/data && chown studio /app/data
 USER studio
 EXPOSE 8000
