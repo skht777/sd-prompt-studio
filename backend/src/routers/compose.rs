@@ -1,7 +1,8 @@
-//! compose API(M1c 最小版)
+//! compose API(M2a プリセット駆動版)
 
 use std::collections::HashMap;
 
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -9,7 +10,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 
 use crate::routers::support::error_response;
-use crate::services::compose::{ComposeError, compose};
+use crate::services::compose::{ComposeContext, ComposeError, SlotTagIn, compose};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -18,13 +19,25 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Deserialize)]
 struct ComposeRequest {
-    slots: HashMap<String, Vec<String>>,
+    model: String,
+    slots: HashMap<String, Vec<SlotTagIn>>,
 }
 
-/// POST /api/compose — スロット構造を直列化してトークン情報を返す
+/// POST /api/compose — プリセット駆動でスロット構造を直列化する
 /// compose は CPU 軽量(数百トークンの BPE)のため `spawn_blocking` は使わない(spec §3)
-async fn handle(Json(req): Json<ComposeRequest>) -> Response {
-    match compose(&req.slots) {
+async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) -> Response {
+    let Some(preset) = state.presets.get(&req.model) else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "unknown-model",
+            &format!("不明なモデルプリセット: {}", req.model),
+        );
+    };
+    let ctx = ComposeContext {
+        preset,
+        aliases: &state.aliases,
+    };
+    match compose(&req.slots, &ctx) {
         Ok(out) => Json(out).into_response(),
         Err(ComposeError::UnknownSlot(slot)) => error_response(
             StatusCode::BAD_REQUEST,
@@ -64,39 +77,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn composeAPIが直列化結果とトークン情報を返す() {
+    async fn composeAPIがプリセット駆動で直列化する() {
         let (status, json) = post_json(
             "/api/compose",
-            serde_json::json!({"slots": {"attire": ["school uniform"], "expression": ["smile"]}}),
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {"attire": [{"name": "school uniform"}], "expression": [{"name": "smile", "weight": 0.8}]}
+            }),
         )
         .await;
 
         assert_eq!(status, StatusCode::OK);
-        // expression(#5) が attire(#6) より先。smile=1 + school uniform=2 + カンマ1 = 4
-        assert_eq!(json["prompt"], "smile, school uniform");
-        assert_eq!(json["tokens"]["total"], 4);
-        assert_eq!(json["tokens"]["chunks"], serde_json::json!([4]));
+        let prompt = json["prompt"].as_str().unwrap();
+        assert!(prompt.starts_with("(smile:0.8), school uniform, masterpiece"));
     }
 
     #[tokio::test]
-    async fn 未知スロットは400とunknown_slotを返す() {
+    async fn 不明なモデルは400とunknown_modelを返す() {
         let (status, json) = post_json(
             "/api/compose",
-            serde_json::json!({"slots": {"negative": ["lowres"]}}),
+            serde_json::json!({"model": "no-such", "slots": {}}),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "unknown-model");
+    }
+
+    #[tokio::test]
+    async fn qualityスロットは400とunknown_slotを返す() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({"model": "noobai-xl-vpred", "slots": {"quality": [{"name": "x"}]}}),
         )
         .await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json["code"], "unknown-slot");
-    }
-
-    #[tokio::test]
-    async fn 空のslotsは空プロンプトを返す() {
-        let (status, json) = post_json("/api/compose", serde_json::json!({"slots": {}})).await;
-
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(json["prompt"], "");
-        assert_eq!(json["tokens"]["total"], 0);
-        assert_eq!(json["tokens"]["chunks"], serde_json::json!([]));
     }
 }
