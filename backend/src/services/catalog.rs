@@ -34,6 +34,13 @@ pub struct TagHit {
     pub matched_via: String,
 }
 
+/// decompose の軸振り分けに使うタグ情報
+#[derive(Debug, Clone)]
+pub struct TagRouteInfo {
+    pub axis: Option<String>,
+    pub category: i64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct TagDetail {
     pub name: String,
@@ -179,6 +186,33 @@ impl Catalog {
         Ok(map)
     }
 
+    /// 複数タグ名の axis/category を1クエリで引く(decompose の軸振り分け用)
+    pub fn lookup_axes(
+        &self,
+        names: &[String],
+    ) -> Result<HashMap<String, TagRouteInfo>, CatalogError> {
+        if names.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let conn = self.open()?;
+        // IN 句のプレースホルダを件数分生成(値はすべてバインド — SQL 構造は固定形)
+        let placeholders = vec!["?"; names.len()].join(", ");
+        let sql = format!("SELECT name, axis, category FROM tags WHERE name IN ({placeholders})");
+        let mut stmt = conn.prepare(&sql)?;
+        let map = stmt
+            .query_map(rusqlite::params_from_iter(names.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    TagRouteInfo {
+                        axis: r.get(1)?,
+                        category: r.get(2)?,
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(map)
+    }
+
     /// tags 全名を `post_count` 降順でロードする(起動時に1回)
     pub fn load_tag_vocabulary(&self) -> Result<TagVocabulary, CatalogError> {
         let conn = self.open()?;
@@ -263,7 +297,7 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 8);
+        assert_eq!(n, 9);
         // 読み取り専用: 書き込みは失敗する
         assert!(conn.execute("DELETE FROM tags", []).is_err());
     }
@@ -462,5 +496,27 @@ mod tests {
         assert_eq!(vocab.names.len(), vocab.by_popularity.len());
         // post_count 降順: 1girl(4114588) が先頭
         assert_eq!(vocab.by_popularity[0], "1girl");
+    }
+
+    #[test]
+    fn 複数タグのaxisとcategoryを一括で引ける() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+        let names = vec![
+            "smile".to_string(),
+            "wlop".to_string(),
+            "no such tag".to_string(),
+        ];
+        let map = catalog.lookup_axes(&names).unwrap();
+        assert_eq!(map.len(), 2);
+        assert_eq!(map["smile"].axis.as_deref(), Some("expression"));
+        assert_eq!(map["wlop"].category, 1);
+        assert!(!map.contains_key("no such tag"));
+    }
+
+    #[test]
+    fn 空のタグ名リストは空マップを返す() {
+        let cat = build_test_catalog();
+        assert!(Catalog::new(&cat.path).lookup_axes(&[]).unwrap().is_empty());
     }
 }

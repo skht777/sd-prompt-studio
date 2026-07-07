@@ -33,6 +33,7 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
           ('classroom', 0, 'location', 120000),
           ('wlop', 1, NULL, 7806),
           ('hatsune miku', 4, NULL, 110000),
+          ('watercolor (medium)', 0, NULL, 60000),
           ('^_^', 0, 'expression', 71068);
 
         INSERT INTO aliases(antecedent, consequent) VALUES
