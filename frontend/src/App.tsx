@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { TagCatalog } from "./components/TagCatalog";
 import { healthQueryOptions } from "./hooks/api/health";
 
 export function App() {
   const health = useQuery(healthQueryOptions());
 
   return (
-    <div className="min-h-screen">
+    <div className="flex h-screen flex-col">
       <header className="flex items-center gap-4 border-b border-line bg-s1 px-5 py-3">
         <h1 className="text-sm font-bold">
           sd-<em className="text-accent not-italic">prompt</em>-studio
@@ -21,9 +22,12 @@ export function App() {
           )}
         </span>
       </header>
-      <main className="p-6 text-sm text-muted">
-        M1: ハーネス構築済み。ビルダー UI はこれから実装します。
-      </main>
+      <div className="grid min-h-0 flex-1 grid-cols-[290px_1fr]">
+        <TagCatalog />
+        <main className="p-6 text-sm text-muted">
+          スロットボードは M1c で実装します。左のカタログからタグを検索できます。
+        </main>
+      </div>
     </div>
   );
 }

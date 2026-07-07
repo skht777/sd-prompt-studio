@@ -43,4 +43,16 @@ describe("App", () => {
     renderApp();
     expect(await screen.findByText("未接続")).toBeInTheDocument();
   });
+
+  it("タグカタログの検索ボックスが表示される", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: "ok", version: "0.1.0" }),
+      }),
+    );
+    renderApp();
+    expect(screen.getByPlaceholderText("タグを検索(日本語可)")).toBeInTheDocument();
+  });
 });
