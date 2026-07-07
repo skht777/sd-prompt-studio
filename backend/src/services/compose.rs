@@ -17,10 +17,11 @@ use std::hash::BuildHasher;
 use serde::{Deserialize, Serialize};
 
 use crate::services::presets::{ModelPreset, QualityPosition};
-use crate::services::{query_norm, tokens};
+use crate::services::tag_text;
+use crate::services::tokens;
 
-/// 1チャンクのトークン上限(CLIP 77 から BOS/EOS を除いた実効値。spec-product §2.4)
-const CHUNK_SIZE: usize = 75;
+// 公開パス互換のため(routers・統合テストの services::compose::{PerTag,TokenInfo} 参照を壊さない)
+pub use super::tag_text::{PerTag, TokenInfo};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ComposeError {
@@ -40,19 +41,6 @@ pub struct SlotTagIn {
 pub struct ComposeContext<'a> {
     pub preset: &'a ModelPreset,
     pub aliases: &'a HashMap<String, String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PerTag {
-    pub tag: String,
-    pub count: usize,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TokenInfo {
-    pub total: usize,
-    pub per_tag: Vec<PerTag>,
-    pub chunks: Vec<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,10 +90,10 @@ pub fn compose<S: BuildHasher>(
 
     // 品質タグはプリセット文字列を個別タグに分解して注入する(per_tag にも1タグずつ載る)。
     // ユーザータグとの重複判定を正規形どうしで行うため、品質側も正準化を通す
-    let quality: Vec<ResolvedTag> = split_tags(&ctx.preset.quality_tags)
+    let quality: Vec<ResolvedTag> = tag_text::split_tags(&ctx.preset.quality_tags)
         .into_iter()
         .map(|name| ResolvedTag {
-            name: canonical_name(&name, ctx.aliases),
+            name: tag_text::canonical_name(&name, ctx.aliases),
             weight: None,
         })
         .collect();
@@ -119,7 +107,7 @@ pub fn compose<S: BuildHasher>(
             continue;
         };
         for t in tags {
-            let name = canonical_name(&t.name, ctx.aliases);
+            let name = tag_text::canonical_name(&t.name, ctx.aliases);
             if quality_names.contains(name.as_str()) || !seen.insert(name.clone()) {
                 continue;
             }
@@ -146,7 +134,7 @@ pub fn compose<S: BuildHasher>(
         .map(|t| render_tag(t))
         .collect::<Vec<_>>()
         .join(", ");
-    let tokens = count_tag_sequence(ordered.iter().map(|t| t.name.as_str()));
+    let tokens = tag_text::count_tag_sequence(ordered.iter().map(|t| t.name.as_str()));
     let (negative, negative_tokens) = compose_negative(slots, ctx);
 
     Ok(ComposeOutput {
@@ -170,7 +158,7 @@ fn compose_negative<S: BuildHasher>(
         .map(|tags| {
             tags.iter()
                 .filter_map(|t| {
-                    let name = canonical_name(&t.name, ctx.aliases);
+                    let name = tag_text::canonical_name(&t.name, ctx.aliases);
                     neg_seen.insert(name.clone()).then_some(ResolvedTag {
                         name,
                         weight: t.weight,
@@ -195,7 +183,7 @@ fn compose_negative<S: BuildHasher>(
     };
 
     // 計数は実体テキスト: プリセットは重み記法を剥がし、ユーザー分は正準名を連結
-    let mut neg_raw = strip_weight_syntax(&ctx.preset.negative_preset);
+    let mut neg_raw = tag_text::strip_weight_syntax(&ctx.preset.negative_preset);
     for t in &user_negative {
         if !neg_raw.is_empty() {
             neg_raw.push_str(", ");
@@ -205,131 +193,18 @@ fn compose_negative<S: BuildHasher>(
     let neg_total = tokens::count(&neg_raw);
     let negative_tokens = NegativeTokens {
         total: neg_total,
-        chunks: chunk_counts(neg_total),
+        chunks: tag_text::chunk_counts(neg_total),
     };
     (negative, negative_tokens)
 }
 
-/// タグ名を正準化する: normalize(NFKC・小文字・_→スペース等)→ エイリアス解決(未登録は素通し)
-fn canonical_name(name: &str, aliases: &HashMap<String, String>) -> String {
-    let normalized = query_norm::normalize_query(name);
-    aliases.get(&normalized).cloned().unwrap_or(normalized)
-}
-
-/// ", " 区切りのプリセット文字列を個別タグへ分解する
-fn split_tags(text: &str) -> Vec<String> {
-    text.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .collect()
-}
-
 /// タグ1個をエスケープ+重み記法で描画する
 fn render_tag(t: &ResolvedTag) -> String {
-    let escaped = escape_tag(&t.name);
-    match format_weight(t.weight) {
+    let escaped = tag_text::escape_tag(&t.name);
+    match tag_text::format_weight(t.weight) {
         Some(w) => format!("({escaped}:{w})"),
         None => escaped,
     }
-}
-
-/// 重みの表示形式: 1.0 は None(素通し)、その他は最大2桁・末尾0除去
-fn format_weight(weight: Option<f64>) -> Option<String> {
-    let w = weight?;
-    if (w - 1.0).abs() < 1e-9 {
-        return None;
-    }
-    let s = format!("{w:.2}");
-    Some(s.trim_end_matches('0').trim_end_matches('.').to_string())
-}
-
-/// タグ列を実体テキストとして計数する(`per_tag` は prefix 差分コスト。M1c の意味論)
-fn count_tag_sequence<'a>(names: impl Iterator<Item = &'a str>) -> TokenInfo {
-    let mut per_tag = Vec::new();
-    let mut prefix = String::new();
-    let mut prev = 0;
-    for name in names {
-        if !prefix.is_empty() {
-            prefix.push_str(", ");
-        }
-        prefix.push_str(name);
-        let counted = tokens::count(&prefix);
-        per_tag.push(PerTag {
-            tag: name.to_string(),
-            count: counted - prev,
-        });
-        prev = counted;
-    }
-    TokenInfo {
-        total: prev,
-        per_tag,
-        chunks: chunk_counts(prev),
-    }
-}
-
-/// A1111/ComfyUI の重み記法と衝突する記号を \ でエスケープする
-fn escape_tag(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    for c in name.chars() {
-        if matches!(c, '(' | ')' | '[' | ']' | ':') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// A1111 の重み記法を剥がして CLIP に渡る実体テキストへ変換する(`negative_preset` の計数用)
-/// - 未エスケープの ( ) [ ] を除去し、閉じ括弧直前の :数値 を落とす。
-///   A1111 自身が未エスケープ括弧を強調構文として解釈する(リテラル括弧は \( 必須)ため、
-///   括弧を一律に剥がすのが実機の挙動に忠実(深さ追跡は不要)
-/// - \( 等のエスケープは実体の文字として残す(\ は除去)。"re:zero" のような数値でないコロンは保存
-/// - 単層のみ対応(seeds のプリセット文字列が対象。入れ子は想定外)
-fn strip_weight_syntax(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut escaped = false;
-    // '(' 内で ':' を見たら数値を保留し、閉じ括弧なら捨て、数値以外が来たら書き戻す
-    let mut colon_buf: Option<String> = None;
-    for c in text.chars() {
-        if escaped {
-            out.push(c);
-            escaped = false;
-            continue;
-        }
-        match c {
-            '\\' => escaped = true,
-            '(' | '[' => {}
-            ')' | ']' => colon_buf = None,
-            ':' => colon_buf = Some(String::new()),
-            _ => {
-                if let Some(buf) = &mut colon_buf {
-                    if c.is_ascii_digit() || c == '.' {
-                        buf.push(c);
-                        continue;
-                    }
-                    out.push(':');
-                    out.push_str(buf);
-                    colon_buf = None;
-                }
-                out.push(c);
-            }
-        }
-    }
-    if let Some(buf) = &colon_buf {
-        out.push(':');
-        out.push_str(buf);
-    }
-    out
-}
-
-/// 75トークンで機械的に分割した各チャンクのトークン数(ComfyUI 準拠。0 のときは空)
-fn chunk_counts(total: usize) -> Vec<usize> {
-    let mut chunks = vec![CHUNK_SIZE; total / CHUNK_SIZE];
-    if !total.is_multiple_of(CHUNK_SIZE) {
-        chunks.push(total % CHUNK_SIZE);
-    }
-    chunks
 }
 
 #[cfg(test)]
@@ -643,27 +518,5 @@ mod tests {
         let out = compose_tail(&s);
         assert_eq!(out.tokens.total, 78);
         assert_eq!(out.tokens.chunks, vec![75, 3]);
-    }
-
-    #[test]
-    fn 重みストリッパーは括弧と重みを剥がしエスケープとコロン語を保存する() {
-        assert_eq!(
-            strip_weight_syntax("lowres, (worst quality, bad quality:1.2)"),
-            "lowres, worst quality, bad quality"
-        );
-        assert_eq!(strip_weight_syntax("re:zero"), "re:zero");
-        assert_eq!(
-            strip_weight_syntax("watercolor \\(medium\\)"),
-            "watercolor (medium)"
-        );
-        assert_eq!(
-            strip_weight_syntax("(simple background)"),
-            "simple background"
-        );
-        // 未エスケープ括弧は A1111 が構文として解釈するため剥がすのが実機に忠実
-        assert_eq!(strip_weight_syntax("foo (bar)"), "foo bar");
-        // 括弧外・数値でないコロンはそのまま保存される
-        assert_eq!(strip_weight_syntax("foo:1.2, bar"), "foo:1.2, bar");
-        assert_eq!(strip_weight_syntax("(foo:bar)"), "foo:bar");
     }
 }
