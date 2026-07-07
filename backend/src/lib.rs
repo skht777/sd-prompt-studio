@@ -7,6 +7,7 @@
 pub mod bootstrap;
 pub mod routers;
 pub mod services;
+pub mod state;
 
 #[cfg(test)]
 pub(crate) mod test_support;

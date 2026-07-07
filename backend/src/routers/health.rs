@@ -1,7 +1,13 @@
 //! ヘルスチェック: /api/health (liveness) と /api/ready (readiness)
 
-use axum::{Json, Router, routing::get};
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
 use serde::Serialize;
+
+use crate::state::AppState;
 
 #[derive(Serialize)]
 struct Health {
@@ -9,7 +15,7 @@ struct Health {
     version: &'static str,
 }
 
-pub fn router() -> Router {
+pub fn router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
@@ -22,13 +28,28 @@ async fn health() -> Json<Health> {
     })
 }
 
-async fn ready() -> Json<Health> {
-    // M1 時点では catalog.sqlite 未接続のため liveness と同義。
-    // カタログ接続後は DB オープン可否を確認する。
-    Json(Health {
-        status: "ok",
-        version: env!("CARGO_PKG_VERSION"),
-    })
+/// readiness: catalog.sqlite を実際に開けるかを確認する
+async fn ready(State(state): State<AppState>) -> Response {
+    let catalog = state.catalog.clone();
+    let ok = tokio::task::spawn_blocking(move || catalog.open().is_ok())
+        .await
+        .unwrap_or(false);
+    if ok {
+        Json(Health {
+            status: "ok",
+            version: env!("CARGO_PKG_VERSION"),
+        })
+        .into_response()
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(Health {
+                status: "catalog_unavailable",
+                version: env!("CARGO_PKG_VERSION"),
+            }),
+        )
+            .into_response()
+    }
 }
 
 #[cfg(test)]
@@ -39,12 +60,19 @@ mod tests {
     use rstest::rstest;
     use tower::ServiceExt;
 
+    use crate::services::catalog::Catalog;
+    use crate::state::AppState;
+    use crate::test_support::build_test_catalog;
+
     #[rstest]
     #[case::health("/api/health")]
     #[case::ready("/api/ready")]
     #[tokio::test]
     async fn ヘルスチェックがokを返す(#[case] path: &str) {
-        let app = crate::bootstrap::build_app();
+        let cat = build_test_catalog();
+        let app = crate::bootstrap::build_app(AppState {
+            catalog: Catalog::new(&cat.path),
+        });
 
         let res = app
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -55,5 +83,24 @@ mod tests {
         let body = res.into_body().collect().await.unwrap().to_bytes();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["status"], "ok");
+    }
+
+    #[tokio::test]
+    async fn カタログが無いときreadyは503を返す() {
+        let app = crate::bootstrap::build_app(AppState {
+            catalog: Catalog::new("/no/such/catalog.sqlite"),
+        });
+
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/ready")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }
