@@ -139,7 +139,7 @@ mod tests {
 
     #[tokio::test]
     async fn limitは上限200に丸められる() {
-        // 上限超の指定でもエラーにならず 200 で返る(丸め自体は結果件数では観測できないため�soup通のみ)
+        // 上限超の指定でもエラーにならず 200 で返る(丸め自体は結果件数では観測できないため疎通のみ)
         let (status, _) = get_json("/api/tags/search?q=uniform&limit=10000").await;
         assert_eq!(status, StatusCode::OK);
     }
