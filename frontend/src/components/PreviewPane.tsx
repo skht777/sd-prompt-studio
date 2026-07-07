@@ -11,16 +11,24 @@ export function PreviewPane() {
   const payload = useMemo(() => toComposePayload(slots), [slots]);
   const debouncedPayload = useDebouncedValue(payload, 300);
   const compose = useQuery(composeOptions(debouncedPayload));
-  const [isCopied, setIsCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
-  const prompt = compose.data?.prompt ?? "";
-  const total = compose.data?.tokens.total ?? 0;
-  const chunkCount = compose.data?.tokens.chunks.length ?? 0;
+  // placeholderData は enabled: false でも直前の成功 data を残すため、
+  // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)
+  const isEmpty = Object.keys(debouncedPayload).length === 0;
+  const prompt = isEmpty ? "" : (compose.data?.prompt ?? "");
+  const total = isEmpty ? 0 : (compose.data?.tokens.total ?? 0);
+  const chunkCount = isEmpty ? 0 : (compose.data?.tokens.chunks.length ?? 0);
 
+  // クリップボード未対応(非セキュアコンテキスト)や許可拒否でも例外を漏らさない
   const copyPrompt = async () => {
-    await navigator.clipboard.writeText(prompt);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    setTimeout(() => setCopyState("idle"), 2000);
   };
 
   return (
@@ -43,7 +51,11 @@ export function PreviewPane() {
           disabled={prompt === ""}
           className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2 disabled:cursor-default disabled:opacity-30"
         >
-          {isCopied ? "コピーしました" : "コピー"}
+          {copyState === "copied"
+            ? "コピーしました"
+            : copyState === "failed"
+              ? "コピーできませんでした"
+              : "コピー"}
         </button>
       </div>
       <p
