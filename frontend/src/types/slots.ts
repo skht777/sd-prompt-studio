@@ -55,7 +55,8 @@ export const SLOT_LABELS: Record<SlotAxis, string> = {
   other: "その他",
 };
 
-// M1c は name のみ(weight/locked/source は M2 で拡張。spec-product §2.1)
+// weight: 0.5〜1.5(UI 制約)。undefined/1.0 は直列化で素通し(M2 設計 §2)
 export interface SlotTag {
   name: string;
+  weight?: number;
 }
