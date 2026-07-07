@@ -37,3 +37,14 @@ def test_壊れたzipキャッシュはオフラインなら削除して明確�
     with pytest.raises(FileNotFoundError, match="壊れて"):
         fetch_sources.resolve_sources(tmp_path, offline=True)
     assert not (tmp_path / fetch_sources.ZIP_NAME).exists()
+
+
+def test_アーカイブに目的のCSVが無ければ明確なエラー(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    with zipfile.ZipFile(cache / fetch_sources.ZIP_NAME, "w") as z:
+        z.writestr("booru-japanese-tag-main/danbooru.csv", "1girl,0,100,\n")
+        # danbooru-jp.csv / danbooru-machine-jp.csv を意図的に欠く
+
+    with pytest.raises(FileNotFoundError, match="見つかりません"):
+        fetch_sources.resolve_sources(cache, offline=True)

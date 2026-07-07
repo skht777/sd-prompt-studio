@@ -41,7 +41,13 @@ def _extract_wanted(zip_path: Path, cache_dir: Path) -> dict[str, Path]:
     out: dict[str, Path] = {}
     with zipfile.ZipFile(zip_path) as z:
         for key, filename in WANTED.items():
-            member = next(n for n in z.namelist() if n.endswith("/" + filename))
+            member = next(
+                (n for n in z.namelist() if n.endswith("/" + filename)), None
+            )
+            if member is None:
+                raise FileNotFoundError(
+                    f"アーカイブに {filename} が見つかりません(上流のレイアウト変更の可能性): {zip_path.name}"
+                )
             target = cache_dir / filename
             if not target.exists():
                 target.write_bytes(z.read(member))
