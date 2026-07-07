@@ -8,6 +8,10 @@ use thiserror::Error;
 
 use crate::services::query_norm;
 
+/// SELECT 句で共通の列リスト(FTS パス・フォールバックパス両方で使用)
+const HIT_COLUMNS: &str =
+    "t.name, tr.ja, tr.source, t.axis, t.category, t.post_count, COALESCE(tr.ja_norm, '')";
+
 #[derive(Debug, Error)]
 pub enum CatalogError {
     #[error("カタログを開けません: {0}")]
@@ -56,7 +60,7 @@ impl Catalog {
 
     /// タグを検索する(spec-m1 §2)。
     /// - 正規化後3文字以上: FTS5 trigram(name / `ja_norm` / aliases 列)
-    /// - 3文字未満: Task 4 のフォールバック(このタスクでは FTS のみ)
+    /// - 3文字未満: フォールバック(name 前方一致 + `ja_norm` 部分一致)
     /// - 結果は `post_count` 降順。`matched_via` でヒット理由を返す
     pub fn search(
         &self,
@@ -70,22 +74,34 @@ impl Catalog {
         }
         let axis_sql = axis_clause(axis)?;
         let conn = self.open()?;
-        let sql = format!(
-            "SELECT t.name, tr.ja, tr.source, t.axis, t.category, t.post_count, \
-             COALESCE(tr.ja_norm, '')
-             FROM search_index s
-             JOIN tags t ON t.rowid = s.rowid
-             LEFT JOIN translations tr ON tr.tag = t.name
-             WHERE search_index MATCH ?1{axis_sql}
-             ORDER BY t.post_count DESC
-             LIMIT ?2"
-        );
-        collect_hits(
-            &conn,
-            &sql,
-            rusqlite::params![query_norm::fts_phrase(&q), limit],
-            &q,
-        )
+        // trigram トークナイザは3文字未満のクエリにマッチしないためフォールバックする
+        if q.chars().count() >= 3 {
+            let sql = format!(
+                "SELECT {HIT_COLUMNS}
+                 FROM search_index s
+                 JOIN tags t ON t.rowid = s.rowid
+                 LEFT JOIN translations tr ON tr.tag = t.name
+                 WHERE search_index MATCH ?1{axis_sql}
+                 ORDER BY t.post_count DESC
+                 LIMIT ?2"
+            );
+            collect_hits(
+                &conn,
+                &sql,
+                rusqlite::params![query_norm::fts_phrase(&q), limit],
+                &q,
+            )
+        } else {
+            let sql = format!(
+                "SELECT {HIT_COLUMNS}
+                 FROM tags t
+                 LEFT JOIN translations tr ON tr.tag = t.name
+                 WHERE (t.name LIKE ?1 || '%' OR tr.ja_norm LIKE '%' || ?1 || '%'){axis_sql}
+                 ORDER BY t.post_count DESC
+                 LIMIT ?2"
+            );
+            collect_hits(&conn, &sql, rusqlite::params![q, limit], &q)
+        }
     }
 }
 
@@ -210,5 +226,39 @@ mod tests {
         // "s" を含む3文字以上: "smile" 等 … ここでは FTS の3文字クエリ "sch" で1件のみ
         let hits = catalog.search("uniform", None, 1).unwrap();
         assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn 短いクエリはname前方一致で検索できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("sm", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["smile"]);
+        assert_eq!(hits[0].matched_via, "name");
+    }
+
+    #[test]
+    fn 漢字2文字はja_norm部分一致で検索できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // 「学校制服」の中間部分一致(前方一致では拾えない)
+        let hits = catalog.search("制服", None, 50).unwrap();
+
+        assert_eq!(names(&hits), ["school uniform"]);
+        assert_eq!(hits[0].matched_via, "ja");
+    }
+
+    #[test]
+    fn 顔文字クエリでも構文エラーにならない() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // "^_^" は正規化で "^ ^"(3文字)になり FTS に流れるが、リテラル化で安全
+        let hits = catalog.search("^_^", None, 50).unwrap();
+        // ヒットの有無より「エラーにならない」ことが本質
+        let _ = hits;
     }
 }
