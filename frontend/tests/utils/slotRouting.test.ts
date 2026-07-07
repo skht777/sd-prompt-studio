@@ -35,4 +35,22 @@ describe("routeTag", () => {
   it("シード未指定なら従来の規則で振り分ける", () => {
     expect(routeTag({ name: "1girl", axis: null, category: 0 })).toBe("other");
   });
+
+  // backend/src/services/decompose.rs の route_slot と同一のケース表。
+  // 片方を変えたらもう片方も変えること(Rust/TS 二重管理の同期担保。M2 設計 §7)
+  describe("route_slot(Rust)との突合ケース", () => {
+    const seeds = { subject: ["1girl"], rating: ["general"] };
+    it.each([
+      ["1girl", null, 0, "subject"],
+      ["general", null, 0, "rating"],
+      ["hatsune miku", null, 4, "character"],
+      ["some copyright", null, 3, "character"],
+      ["wlop", null, 1, "style"],
+      ["smile", "expression", 0, "expression"],
+      ["holding book", "other_content", 0, "other"],
+      ["mystery tag", null, 0, "other"],
+    ] as const)("%s (axis=%s, category=%s) → %s", (name, axis, category, expected) => {
+      expect(routeTag({ name, axis, category }, seeds)).toBe(expected);
+    });
+  });
 });

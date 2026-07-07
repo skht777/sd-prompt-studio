@@ -3,7 +3,7 @@ import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
 
 describe("slotStore", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots(), modelId: null });
+    useSlotStore.setState({ slots: emptySlots(), modelId: null, profile: "a1111", dismissed: [] });
   });
 
   it("タグを末尾に追加する", () => {
@@ -59,5 +59,66 @@ describe("slotStore", () => {
     useSlotStore.getState().addTag("rating", "general");
     useSlotStore.getState().replaceSlot("rating", [{ name: "explicit" }]);
     expect(useSlotStore.getState().slots.rating.map((t) => t.name)).toEqual(["explicit"]);
+  });
+
+  it("setSlotsは全軸を置換し未指定軸を空にする", () => {
+    useSlotStore.getState().addTag("attire", "old tag");
+    useSlotStore.getState().setSlots({ expression: [{ name: "smile", weight: 0.8 }] });
+    expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile", weight: 0.8 }]);
+    expect(useSlotStore.getState().slots.attire).toEqual([]);
+  });
+
+  it("setSlotsはweight1.0をundefinedに正規化する", () => {
+    useSlotStore.getState().setSlots({ expression: [{ name: "smile", weight: 1.0 }] });
+    expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile" }]);
+  });
+
+  it("replaceSlotもweight1.0をundefinedに正規化する", () => {
+    useSlotStore.getState().replaceSlot("expression", [{ name: "smile", weight: 1.0 }]);
+    expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile" }]);
+  });
+
+  it("applyFixのremove_tagsは対象タグを削除する", () => {
+    useSlotStore.getState().addTag("style", "score_9");
+    useSlotStore.getState().addTag("expression", "smile");
+    useSlotStore.getState().applyFix({
+      action: "remove_tags",
+      targets: [{ axis: "style", tag: "score_9" }],
+    });
+    expect(useSlotStore.getState().slots.style).toEqual([]);
+    expect(useSlotStore.getState().slots.expression).toHaveLength(1);
+  });
+
+  it("applyFixのreplace_tagはタグを置換し重みを引き継ぐ", () => {
+    useSlotStore.getState().addTag("subject", "without humans");
+    useSlotStore.getState().applyFix({
+      action: "replace_tag",
+      target: { axis: "subject", tag: "without humans" },
+      to: { name: "no humans", weight: 0.8 },
+    });
+    expect(useSlotStore.getState().slots.subject).toEqual([{ name: "no humans", weight: 0.8 }]);
+  });
+
+  it("applyFixは未知のaxisを無視する", () => {
+    useSlotStore.getState().applyFix({
+      action: "remove_tags",
+      targets: [{ axis: "bogus", tag: "x" }],
+    });
+    // 例外にならず何も変わらない
+    expect(useSlotStore.getState().slots.other).toEqual([]);
+  });
+
+  it("dismissWarningはキーを蓄積しprofileの初期値はa1111", () => {
+    expect(useSlotStore.getState().profile).toBe("a1111");
+    useSlotStore.getState().dismissWarning("unknown-tag|style:foo");
+    expect(useSlotStore.getState().dismissed).toContain("unknown-tag|style:foo");
+  });
+
+  it("profileの切替はdismissedをリセットする", () => {
+    useSlotStore.getState().dismissWarning("unknown-tag|style:foo");
+    // severity が profile で変わり得るため、切替時に無視状態をリセットする
+    useSlotStore.getState().setProfile("truncate");
+    expect(useSlotStore.getState().profile).toBe("truncate");
+    expect(useSlotStore.getState().dismissed).toEqual([]);
   });
 });

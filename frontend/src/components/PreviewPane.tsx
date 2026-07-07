@@ -31,9 +31,10 @@ function copyLabel(state: CopyState) {
 export function PreviewPane() {
   const slots = useSlotStore((s) => s.slots);
   const modelId = useSlotStore((s) => s.modelId);
+  const profile = useSlotStore((s) => s.profile);
   const payload = useMemo(() => toComposePayload(slots), [slots]);
   const debouncedPayload = useDebouncedValue(payload, 300);
-  const compose = useQuery(composeOptions(modelId, debouncedPayload));
+  const compose = useQuery(composeOptions(modelId, debouncedPayload, profile));
   const presets = useQuery(modelPresetsOptions());
   const preset = presets.data?.find((p) => p.id === modelId);
   const [positiveCopy, setPositiveCopy] = useState<CopyState>("idle");

@@ -17,6 +17,7 @@ const COMPOSE_RESULT = {
     chunks: [6],
   },
   negative_tokens: { total: 4, chunks: [4] },
+  warnings: [],
 };
 
 const MODEL_PRESETS_RESPONSE = [

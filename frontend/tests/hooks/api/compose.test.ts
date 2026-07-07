@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { composeOptions, toComposePayload } from "../../../src/hooks/api/compose";
 import { emptySlots } from "../../../src/stores/slotStore";
 
@@ -20,10 +20,39 @@ describe("toComposePayload", () => {
 
 describe("composeOptions", () => {
   it("モデル未選択または空payloadのときはクエリを無効化する", () => {
-    expect(composeOptions(null, { expression: [{ name: "smile" }] }).enabled).toBe(false);
-    expect(composeOptions("noobai-xl-vpred", {}).enabled).toBe(false);
-    expect(composeOptions("noobai-xl-vpred", { expression: [{ name: "smile" }] }).enabled).toBe(
-      true,
+    expect(composeOptions(null, { expression: [{ name: "smile" }] }, "a1111").enabled).toBe(false);
+    expect(composeOptions("noobai-xl-vpred", {}, "a1111").enabled).toBe(false);
+    expect(
+      composeOptions("noobai-xl-vpred", { expression: [{ name: "smile" }] }, "a1111").enabled,
+    ).toBe(true);
+  });
+
+  it("リクエストボディにprofileを載せる", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            prompt: "",
+            negative: "",
+            tokens: { total: 0, per_tag: [], chunks: [] },
+            negative_tokens: { total: 0, chunks: [] },
+            warnings: [],
+          }),
+      }),
     );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const payload = { expression: [{ name: "smile" }] };
+    const options = composeOptions("noobai-xl-vpred", payload, "truncate");
+    await options.queryFn?.({ queryKey: options.queryKey } as never);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/compose",
+      expect.objectContaining({
+        body: JSON.stringify({ model: "noobai-xl-vpred", profile: "truncate", slots: payload }),
+      }),
+    );
+    vi.unstubAllGlobals();
   });
 });
