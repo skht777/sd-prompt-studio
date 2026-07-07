@@ -79,6 +79,10 @@ function NegativeInput({ onAdd }: NegativeInputProps) {
       placeholder="ネガティブタグを追加(Enter)"
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
+        // IME 変換確定の Enter では投入しない(日本語入力対応)
+        if (e.nativeEvent.isComposing) {
+          return;
+        }
         if (e.key === "Enter" && value.trim() !== "") {
           onAdd(value.trim());
           setValue("");

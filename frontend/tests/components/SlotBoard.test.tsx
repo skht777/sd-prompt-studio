@@ -91,6 +91,14 @@ describe("SlotBoard", () => {
     expect(useSlotStore.getState().slots.negative.map((t) => t.name)).toEqual(["extra fingers"]);
   });
 
+  it("IME変換中のEnterではnegativeに追加しない", async () => {
+    renderBoard();
+    const input = await screen.findByPlaceholderText("ネガティブタグを追加(Enter)");
+    fireEvent.change(input, { target: { value: "ぼかし" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(useSlotStore.getState().slots.negative).toHaveLength(0);
+  });
+
   it("チップの削除ボタンでタグを外せる", async () => {
     useSlotStore.getState().addTag("attire", "school uniform");
     renderBoard();
