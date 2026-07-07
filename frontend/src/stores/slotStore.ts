@@ -19,6 +19,16 @@ interface SlotState {
   dismissWarning: (key: string) => void;
   setSlots: (incoming: Partial<Record<SlotAxis, SlotTag[]>>) => void;
   applyFix: (fix: AutoFix) => void;
+  recipeId: number | null;
+  recipeName: string | null;
+  recipeMemo: string;
+  savedSnapshot: string | null;
+  markSaved: (id: number, name: string, memo: string) => void;
+}
+
+// dirty 判定用スナップショット(保存対象 = モデル+スロットのみ。profile 等の UI 状態は含めない)
+export function recipeSnapshot(modelId: string | null, slots: Record<SlotAxis, SlotTag[]>): string {
+  return JSON.stringify({ modelId, slots });
 }
 
 // 1.0 は「重みなし」と同義のため undefined に丸める(直列化の素通しと表示の一貫性)
@@ -124,4 +134,16 @@ export const useSlotStore = create<SlotState>((set) => ({
       }
       return { slots };
     }),
+  recipeId: null,
+  recipeName: null,
+  // 開いているレシピの memo(保存モーダルの初期値。上書き保存で memo を消さないための保持)
+  recipeMemo: "",
+  savedSnapshot: null,
+  markSaved: (id, name, memo) =>
+    set((s) => ({
+      recipeId: id,
+      recipeName: name,
+      recipeMemo: memo,
+      savedSnapshot: recipeSnapshot(s.modelId, s.slots),
+    })),
 }));

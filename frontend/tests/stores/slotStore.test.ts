@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
+import { emptySlots, recipeSnapshot, useSlotStore } from "../../src/stores/slotStore";
 
 describe("slotStore", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots(), modelId: null, profile: "a1111", dismissed: [] });
+    useSlotStore.setState({
+      slots: emptySlots(),
+      modelId: null,
+      profile: "a1111",
+      dismissed: [],
+      recipeId: null,
+      recipeName: null,
+      savedSnapshot: null,
+    });
   });
 
   it("タグを末尾に追加する", () => {
@@ -120,5 +128,24 @@ describe("slotStore", () => {
     useSlotStore.getState().setProfile("truncate");
     expect(useSlotStore.getState().profile).toBe("truncate");
     expect(useSlotStore.getState().dismissed).toEqual([]);
+  });
+
+  it("markSavedでレシピメタとスナップショットが記録されdirtyが解消する", () => {
+    useSlotStore.setState({ modelId: "noobai-xl-vpred" });
+    useSlotStore.getState().addTag("expression", "smile");
+    const s1 = useSlotStore.getState();
+    expect(recipeSnapshot(s1.modelId, s1.slots)).not.toBe(s1.savedSnapshot);
+
+    useSlotStore.getState().markSaved(1, "学園もの", "大事なメモ");
+    const s2 = useSlotStore.getState();
+    expect(s2.recipeId).toBe(1);
+    expect(s2.recipeName).toBe("学園もの");
+    expect(s2.recipeMemo).toBe("大事なメモ");
+    expect(recipeSnapshot(s2.modelId, s2.slots)).toBe(s2.savedSnapshot);
+
+    // 変更すると snapshot と一致しなくなる(= dirty)
+    useSlotStore.getState().addTag("expression", "blush");
+    const s3 = useSlotStore.getState();
+    expect(recipeSnapshot(s3.modelId, s3.slots)).not.toBe(s3.savedSnapshot);
   });
 });

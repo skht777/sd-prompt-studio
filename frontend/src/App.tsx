@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { RecipeControls } from "./components/RecipeControls";
 import { healthQueryOptions } from "./hooks/api/health";
 import { modelPresetsOptions } from "./hooks/api/presets";
 import BuilderPage from "./pages/BuilderPage";
@@ -58,6 +59,7 @@ export function App() {
             ))}
           </select>
         </label>
+        <RecipeControls />
         <span className="ml-auto text-xs text-muted" data-testid="backend-status">
           backend:{" "}
           {health.isSuccess ? (
