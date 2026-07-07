@@ -1,6 +1,33 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TagCatalog } from "../../src/components/TagCatalog";
+
+// jsdom はレイアウト計算をしないため offsetWidth/offsetHeight が常に 0 になり、
+// react-virtual が実測 0 で scrollRect を上書きして仮想行が描画されない。
+// このファイル内に限定して固定サイズをスタブする(グローバル setup には置かない)。
+const originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    value: 290,
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    value: 600,
+  });
+});
+
+afterAll(() => {
+  if (originalOffsetWidth) {
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalOffsetWidth);
+  }
+  if (originalOffsetHeight) {
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalOffsetHeight);
+  }
+});
 
 function renderCatalog() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -35,7 +35,7 @@ export function TagCatalog() {
     count: hits.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
-    // jsdom(テスト)では要素サイズが 0 のため初期矩形を与える
+    // scroll 要素の実測が入るまでの初期矩形(jsdom の実測 0 はテスト側で offset をスタブして補う)
     initialRect: { width: 290, height: 600 },
   });
 
