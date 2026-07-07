@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS cooccurrence(  -- M1a では空。M4 で充填
 
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
+-- 注意: 生成後のカタログに VACUUM をかけないこと。tags は暗黙 rowid のため
+-- VACUUM で rowid が振り直され、search_index(rowid 対応)との整合が壊れる。
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
   name, ja_norm, aliases,
   content='',

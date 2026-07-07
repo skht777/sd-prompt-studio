@@ -204,6 +204,8 @@ def import_axis(
             pairs = [(row[1].strip(), row[0].strip()) for row in csv.reader(f) if len(row) >= 2]
         conn.executemany("UPDATE tags SET axis = ? WHERE name = ?", pairs)
     elif stats_db is not None:
+        if not stats_db.exists():
+            raise FileNotFoundError(f"stats-db がありません: {stats_db}")
         conn.execute("ATTACH DATABASE ? AS stats", (str(stats_db),))
         try:
             conn.execute(
@@ -296,14 +298,21 @@ def _count(conn: sqlite3.Connection, table: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608 - table 名は内部定数のみ
 
 
-def check_scale(conn: sqlite3.Connection, mini: bool) -> list[str]:
-    """規模検証。mini は「空でない」ことのみ、本番は下限閾値を確認する。"""
+def check_scale(conn: sqlite3.Connection, mini: bool, *, axis_expected: bool = False) -> list[str]:
+    """規模検証。mini は「空でない」ことのみ、本番は下限閾値を確認する。
+
+    axis_expected=True(--stats-db 指定時)のみ axis 付きタグ数の下限も検査する。
+    """
     errors: list[str] = []
     for table, floor in SCALE_FLOORS.items():
         n = _count(conn, table)
         minimum = 1 if mini else floor
         if n < minimum:
             errors.append(f"{table}: {n} 件(下限 {minimum})")
+    if axis_expected:
+        n_axis = conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
+        if n_axis < AXIS_FLOOR:
+            errors.append(f"axis付きタグ: {n_axis} 件(下限 {AXIS_FLOOR})")
     return errors
 
 
@@ -356,7 +365,9 @@ def build(
         import_translations(conn, sources["manual_jp"], sources["machine_jp"])
         import_axis(conn, stats_db=stats_db, axis_csv=axis_csv)
         build_search_index(conn)
-        errors = validate_seeds(conn, SEEDS_DIR) + check_scale(conn, mini)
+        # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
+        seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)
+        errors = seed_errors + check_scale(conn, mini, axis_expected=stats_db is not None)
         if not errors:
             write_build_meta(conn, mini)
             # 再現性の証跡: 入力ファイルのハッシュを meta に記録

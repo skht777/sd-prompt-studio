@@ -235,6 +235,15 @@ def test_axis取り込みが失敗してもstatsはデタッチされる(db_with
     db_with_tags.execute("DETACH DATABASE stats")
 
 
+def test_存在しないstats_dbは明確なエラーで空ファイルを作らない(db_with_tags, tmp_path):
+    missing = tmp_path / "no_such" / "stats.db"
+
+    with pytest.raises(FileNotFoundError, match="stats-db"):
+        build_catalog.import_axis(db_with_tags, stats_db=missing, axis_csv=None)
+
+    assert not missing.exists()
+
+
 @pytest.fixture
 def db_full(db_with_tags):
     build_catalog.import_translations(
@@ -323,6 +332,16 @@ def test_規模検証は本番閾値を割るとエラーを返す(db_full):
     assert any("tags" in e for e in errors)
 
 
+def test_規模検証はaxis期待時に不足を報告する(db_with_tags):
+    # db_with_tags は axis 未付与(0件)
+    errors = build_catalog.check_scale(db_with_tags, mini=False, axis_expected=True)
+
+    assert any(e.startswith("axis付きタグ:") for e in errors)
+    # axis を期待しない場合は報告しない
+    errors_no_axis = build_catalog.check_scale(db_with_tags, mini=False, axis_expected=False)
+    assert not any(e.startswith("axis付きタグ:") for e in errors_no_axis)
+
+
 def test_metaに件数と生成時刻が記録される(db_full):
     build_catalog.write_build_meta(db_full, mini=True)
 
@@ -375,6 +394,18 @@ def test_miniビルドは決定論的で再実行しても同内容(tmp_path):
     assert c1.execute(q).fetchall() == c2.execute(q).fetchall()
     c1.close()
     c2.close()
+
+
+def test_miniビルドはseeds検証をスキップする(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        build_catalog, "validate_seeds", lambda conn, seeds_dir: ["ダミーエラー"]
+    )
+    out = tmp_path / "catalog-mini.sqlite"
+
+    rc = build_catalog.main(["--mini", "--out", str(out)])
+
+    assert rc == 0  # seeds 検証がスキップされているため成功する
+    assert out.exists()
 
 
 def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_path, monkeypatch):
