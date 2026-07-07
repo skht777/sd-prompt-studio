@@ -105,12 +105,26 @@ impl Catalog {
     }
 }
 
-/// 軸フィルタの SQL 断片(Task 5 で実装。ここでは None のみ受け付ける)
-fn axis_clause(axis: Option<&str>) -> Result<String, CatalogError> {
-    match axis {
-        None => Ok(String::new()),
-        Some(a) => Err(CatalogError::UnknownAxis(a.to_string())),
-    }
+/// スロット軸 → カタログ問い合わせ条件(spec-m1 §2 のマッピング表)。
+/// 値は固定語彙のみ受理する(SQL は静的文字列 — 外部入力を式に混ぜない)
+fn axis_clause(axis: Option<&str>) -> Result<&'static str, CatalogError> {
+    let Some(slot_axis) = axis else {
+        return Ok("");
+    };
+    Ok(match slot_axis {
+        "appearance" => " AND t.axis = 'appearance'",
+        "expression" => " AND t.axis = 'expression'",
+        "attire" => " AND t.axis = 'attire'",
+        "activity" => " AND t.axis = 'activity'",
+        "nsfw_act" => " AND t.axis = 'nsfw_act'",
+        "framing" => " AND t.axis = 'framing'",
+        "location" => " AND t.axis = 'location'",
+        "time_weather" => " AND t.axis = 'time_weather'",
+        "other" => " AND t.axis = 'other_content'",
+        "character" => " AND t.category IN (4, 3)",
+        "artist" => " AND t.category = 1",
+        unknown => return Err(CatalogError::UnknownAxis(unknown.to_string())),
+    })
 }
 
 fn collect_hits(
@@ -260,5 +274,51 @@ mod tests {
         let hits = catalog.search("^_^", None, 50).unwrap();
         // ヒットの有無より「エラーにならない」ことが本質
         let _ = hits;
+    }
+
+    #[test]
+    fn 軸フィルタでコンテンツ軸を絞り込める() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        // "s" 前方一致(フォールバック)は smile / serafuku / school uniform を拾うが、
+        // expression 絞りで smile のみ
+        let hits = catalog.search("s", Some("expression"), 50).unwrap();
+
+        assert_eq!(names(&hits), ["smile"]);
+    }
+
+    #[test]
+    fn characterフィルタはキャラと作品カテゴリを対象にする() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("miku", Some("character"), 50).unwrap();
+
+        assert_eq!(names(&hits), ["hatsune miku"]);
+    }
+
+    #[test]
+    fn artistフィルタはカテゴリ1のみ対象にする() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog.search("wlo", Some("artist"), 50).unwrap();
+        assert_eq!(names(&hits), ["wlop"]);
+
+        // artist で通常タグは出ない
+        let none = catalog.search("smile", Some("artist"), 50).unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn 不明な軸フィルタはエラーになる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(matches!(
+            catalog.search("smile", Some("quality"), 50),
+            Err(CatalogError::UnknownAxis(a)) if a == "quality"
+        ));
     }
 }
