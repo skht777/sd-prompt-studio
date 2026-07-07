@@ -24,7 +24,7 @@
   - `cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
   - `cd frontend && npm run typecheck && npm test -- --run`
   - `npx oxlint frontend/ e2e/`(ルートから)
-- **e2e はタスク8(compose API v2)〜タスク16 の間は一時的に RED になる**(後方互換なしの API 変更のため)。タスク17 で新旧 e2e を更新して GREEN に戻す。タスク8-16 の per-task 検証では e2e を実行しない
+- **e2e はタスク5(compose API v2 化)〜タスク16 の間は一時的に RED になる**(後方互換なしの API 変更のため。旧フロントの v1 ペイロードは 422 になる)。タスク17 で新旧 e2e を更新して GREEN に戻す。タスク5-16 の per-task 検証では e2e を実行しない。**cargo test / vitest は全タスクで GREEN を維持する**(テストの無効化は行わない)
 
 ## 仕様の要点(spec §1-§5 から転記)
 
@@ -35,7 +35,7 @@
 - negative: `negative_preset`(そのまま)+ ユーザー negative(正準化・エスケープ・重み)を `", "` 追記。計数は重み記法ストリッパー経由
 - レスポンス: `{prompt, negative, tokens, negative_tokens: {total, chunks}}`
 - 静的シード: subject 11語(カタログ存在確認済み)は validate_seeds 突合対象、**rating 4語はカタログ外語彙のため対象外**
-- YAML パーサ: **serde_norway 0.9**(serde_yaml のドロップイン後継。serde_yaml_ng は 2024-05 以降休眠、serde_norway は 2024-12 更新・7.6M DL で選定)
+- YAML パーサ: **serde_norway 0.9.42**(serde_yaml のドロップイン後継でメンテ継続中・7.6M DL。serde_yaml_ng は 2024-05 以降休眠のため不採用)
 
 ## 収録プリセットの実データ(Task 2 で使用。ローカル知見メモ由来)
 
@@ -243,8 +243,10 @@ pub struct PresetRegistry {
 
 impl PresetRegistry {
     pub fn load(models_dir: &Path) -> Result<Self, PresetError> {
+        // entry の読み取りエラーも起動エラーにする(seeds は必須データのため握り潰さない)
         let mut files: Vec<_> = std::fs::read_dir(models_dir)?
-            .filter_map(Result::ok)
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == "yaml"))
             .collect();
@@ -583,7 +585,9 @@ tags:
 def test_validate_seedsはslots_subjectの未知タグを検出する(tmp_path):
     conn = sqlite3.connect(":memory:")
     conn.executescript((ROOT / "catalog_schema.sql").read_text(encoding="utf-8"))
-    conn.execute("INSERT INTO tags VALUES ('1girl', 0, NULL, 1, 0)")
+    conn.execute(
+        "INSERT INTO tags(name, category, axis, post_count, deprecated) VALUES ('1girl', 0, NULL, 1, 0)"
+    )
     seeds = tmp_path / "seeds"
     (seeds / "expressions").mkdir(parents=True)
     (seeds / "styles").mkdir()
@@ -663,6 +667,7 @@ git commit -m "feat(catalog): subject/rating静的シードとvalidate_seeds拡�
 - Modify: `backend/src/main.rs`
 - Modify: `backend/src/test_support.rs`(`test_state` ヘルパ追加)
 - Modify: `backend/src/routers/tags.rs` / `backend/src/routers/compose.rs` / `backend/src/routers/health.rs`(テストの AppState 構築をヘルパに置換)
+- Modify: `Dockerfile`(seeds 同梱 — 起動時ロードが必須になるため。無いと Docker 起動が失敗する)
 
 **Interfaces:**
 - Consumes: `PresetRegistry` / `SlotSeeds`(Task 1-3)
@@ -803,15 +808,26 @@ main 内、`let state = AppState { ... }` の箇所を以下に差し替え(use 
 (既存の `if !cli.catalog.exists()` の warn ブロックは維持。`Catalog::new(cli.catalog)` の move に注意 —
 warn ブロックを catalog 構築より前に置く)
 
-- [ ] **Step 6: 全体検証**
+- [ ] **Step 6: Dockerfile に seeds を同梱**
+
+起動時ロードが必須になるため、ランタイムイメージに seeds をコピーし SEEDS_DIR を指定する。
+`Dockerfile` のランタイムステージ、`COPY --from=frontend /build/dist ./static` の直後に追加:
+
+```dockerfile
+# seeds (モデルプリセット・静的シード) — 起動時に必須ロードされる
+COPY seeds ./seeds
+ENV SEEDS_DIR=/app/seeds
+```
+
+- [ ] **Step 7: 全体検証**
 
 Run: `cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
 Expected: 全 PASS(既存 HTTP テストは test_state 経由で通る)
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
-git add backend/src/
+git add backend/src/ Dockerfile
 git commit -m "feat(compose): プリセット/シード/エイリアスの起動時ロード [M2a]"
 ```
 
@@ -821,6 +837,7 @@ git commit -m "feat(compose): プリセット/シード/エイリアスの起動
 
 **Files:**
 - Modify: `backend/src/services/compose.rs`(全面改修)
+- Modify: `backend/src/routers/compose.rs`(同タスクで v2 へ更新 — stub やテスト無効化はしない)
 - Delete: `backend/src/services/snapshots/*.snap`(M1c の旧スナップショット。Task 7 で新規作成)
 
 **Interfaces:**
@@ -1165,10 +1182,14 @@ pub fn compose<S: BuildHasher>(
         return Err(ComposeError::UnknownSlot((*key).clone()));
     }
 
-    // 品質タグはプリセット文字列を個別タグに分解して注入する(per_tag にも1タグずつ載る)
+    // 品質タグはプリセット文字列を個別タグに分解して注入する(per_tag にも1タグずつ載る)。
+    // ユーザータグとの重複判定を正規形どうしで行うため、品質側も正準化を通す
     let quality: Vec<ResolvedTag> = split_tags(&ctx.preset.quality_tags)
         .into_iter()
-        .map(|name| ResolvedTag { name, weight: None })
+        .map(|name| ResolvedTag {
+            name: canonical_name(&name, ctx.aliases),
+            weight: None,
+        })
         .collect();
     let quality_names: HashSet<&str> = quality.iter().map(|t| t.name.as_str()).collect();
 
@@ -1291,15 +1312,139 @@ fn chunk_counts(total: usize) -> Vec<usize> {
 ```
 
 旧スナップショットを削除: `rm backend/src/services/snapshots/*.snap`
-(routers/compose.rs は Task 8 まで旧シグネチャ参照でコンパイルエラーになるため、
-本タスクでは routers/compose.rs のハンドラ本体とテストを**一時的に Task 8 の新実装で先行修正せず**、
-次の最小 stub に差し替える: ハンドラを `error_response(StatusCode::NOT_IMPLEMENTED, "compose-migrating", "M2a 移行中")`
-を返す形にし、テストモジュールを `#[cfg(any())]` で無効化する。Task 8 で本実装に置き換える)
+
+**routers/compose.rs も同タスクで v2 へ更新する**(compose のシグネチャ変更でコンパイルが壊れるため。
+stub やテスト無効化はせず、本実装+最小テストまで進める)。本体を以下にする:
+
+```rust
+//! compose API(M2a プリセット駆動版)
+
+use std::collections::HashMap;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde::Deserialize;
+
+use crate::routers::support::error_response;
+use crate::services::compose::{ComposeContext, ComposeError, SlotTagIn, compose};
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/compose", post(handle))
+}
+
+#[derive(Deserialize)]
+struct ComposeRequest {
+    model: String,
+    slots: HashMap<String, Vec<SlotTagIn>>,
+}
+
+/// POST /api/compose — プリセット駆動でスロット構造を直列化する
+/// compose は CPU 軽量(数百トークンの BPE)のため `spawn_blocking` は使わない(spec §3)
+async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) -> Response {
+    let Some(preset) = state.presets.get(&req.model) else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "unknown-model",
+            &format!("不明なモデルプリセット: {}", req.model),
+        );
+    };
+    let ctx = ComposeContext {
+        preset,
+        aliases: &state.aliases,
+    };
+    match compose(&req.slots, &ctx) {
+        Ok(out) => Json(out).into_response(),
+        Err(ComposeError::UnknownSlot(slot)) => error_response(
+            StatusCode::BAD_REQUEST,
+            "unknown-slot",
+            &format!("不明なスロット: {slot}"),
+        ),
+    }
+}
+```
+
+テストモジュールを以下に差し替え(negative のアサーションは Task 8 で拡充):
+
+```rust
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    use crate::test_support::{build_test_catalog, test_state};
+
+    async fn post_json(path: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+        let cat = build_test_catalog();
+        let app = crate::bootstrap::build_app(test_state(&cat));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    async fn composeAPIがプリセット駆動で直列化する() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {"attire": [{"name": "school uniform"}], "expression": [{"name": "smile", "weight": 0.8}]}
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let prompt = json["prompt"].as_str().unwrap();
+        assert!(prompt.starts_with("(smile:0.8), school uniform, masterpiece"));
+    }
+
+    #[tokio::test]
+    async fn 不明なモデルは400とunknown_modelを返す() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({"model": "no-such", "slots": {}}),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "unknown-model");
+    }
+
+    #[tokio::test]
+    async fn qualityスロットは400とunknown_slotを返す() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({"model": "noobai-xl-vpred", "slots": {"quality": [{"name": "x"}]}}),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "unknown-slot");
+    }
+}
+```
 
 - [ ] **Step 4: テストが通ることを確認**
 
 Run: `cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
-Expected: compose 14件 PASS、全体 PASS(routers::compose のテストは一時無効)
+Expected: compose ユニット 14件 + routers::compose 3件 PASS、全体 PASS
 
 - [ ] **Step 5: Commit**
 
@@ -1360,6 +1505,11 @@ git commit -m "feat(compose): プリセット駆動直列化(正準化/重複除
         assert_eq!(strip_weight_syntax("re:zero"), "re:zero");
         assert_eq!(strip_weight_syntax("watercolor \\(medium\\)"), "watercolor (medium)");
         assert_eq!(strip_weight_syntax("(simple background)"), "simple background");
+        // 未エスケープ括弧は A1111 が構文として解釈するため剥がすのが実機に忠実
+        assert_eq!(strip_weight_syntax("foo (bar)"), "foo bar");
+        // 括弧外・数値でないコロンはそのまま保存される
+        assert_eq!(strip_weight_syntax("foo:1.2, bar"), "foo:1.2, bar");
+        assert_eq!(strip_weight_syntax("(foo:bar)"), "foo:bar");
     }
 ```
 
@@ -1440,7 +1590,9 @@ pub struct ComposeOutput {
 
 ```rust
 /// A1111 の重み記法を剥がして CLIP に渡る実体テキストへ変換する(negative_preset の計数用)
-/// - 未エスケープの ( ) [ ] を除去し、閉じ括弧直前の :数値 を落とす
+/// - 未エスケープの ( ) [ ] を除去し、閉じ括弧直前の :数値 を落とす。
+///   A1111 自身が未エスケープ括弧を強調構文として解釈する(リテラル括弧は \\( 必須)ため、
+///   括弧を一律に剥がすのが実機の挙動に忠実(深さ追跡は不要)
 /// - \\( 等のエスケープは実体の文字として残す(\\ は除去)。"re:zero" のような数値でないコロンは保存
 /// - 単層のみ対応(seeds のプリセット文字列が対象。入れ子は想定外)
 fn strip_weight_syntax(text: &str) -> String {
@@ -1600,80 +1752,40 @@ git commit -m "test(compose): 代表5プリセットの直列化スナップシ�
 
 ---
 
-### Task 8: routers/compose v2(model 必須 + AppState 参照)
+### Task 8: compose API の契約テスト拡充(negative / エラー系)
 
 **Files:**
-- Modify: `backend/src/routers/compose.rs`(stub を本実装に置換、テスト再有効化)
+- Modify: `backend/src/routers/compose.rs`(テストのみ追加。ハンドラは Task 5 で v2 済み)
 
 **Interfaces:**
-- Consumes: `compose`/`ComposeContext`/`SlotTagIn`/`ComposeError`(Task 5-6)、`AppState`(Task 4)、`test_state`(Task 4)
-- Produces(フロント Task 12 が利用): `POST /api/compose` — `{"model": str, "slots": {axis: [{"name", "weight"?}]}}` →
+- Consumes: Task 5 の router v2 + Task 6 の negative フィールド、`test_state`(Task 4)
+- Produces(フロント Task 12 が利用する HTTP 契約の固定): `POST /api/compose` →
   200 `{"prompt", "negative", "tokens": {...}, "negative_tokens": {"total", "chunks"}}` /
   400 `unknown-model` / 400 `unknown-slot`
 
-- [ ] **Step 1: 失敗するテストを書く**
+Task 6 で追加済みの negative 系フィールドを HTTP レベルで固定する特性テスト。
+機能は実装済みのため Red フェーズは無い(契約の退行防止が目的)。
 
-`backend/src/routers/compose.rs` のテストモジュールを再有効化して以下に差し替え
-(`post_json` ヘルパは `test_state` を使う形に更新):
+- [ ] **Step 1: 契約テストを追加**
+
+`backend/src/routers/compose.rs` のテストモジュールに追加:
 
 ```rust
-#[cfg(test)]
-#[allow(non_snake_case)]
-mod tests {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    use crate::test_support::{build_test_catalog, test_state};
-
-    async fn post_json(path: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
-        let cat = build_test_catalog();
-        let app = crate::bootstrap::build_app(test_state(&cat));
-        let res = app
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(path)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let status = res.status();
-        let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap())
-    }
-
     #[tokio::test]
-    async fn composeAPIがプリセット駆動の直列化とネガを返す() {
+    async fn composeAPIがネガとそのトークン情報を返す() {
         let (status, json) = post_json(
             "/api/compose",
             serde_json::json!({
                 "model": "noobai-xl-vpred",
-                "slots": {"attire": [{"name": "school uniform"}], "expression": [{"name": "smile", "weight": 0.8}]}
+                "slots": {"expression": [{"name": "smile"}]}
             }),
         )
         .await;
 
         assert_eq!(status, StatusCode::OK);
-        let prompt = json["prompt"].as_str().unwrap();
-        assert!(prompt.starts_with("(smile:0.8), school uniform, masterpiece"));
         assert!(json["negative"].as_str().unwrap().starts_with("lowres"));
         assert!(json["negative_tokens"]["total"].as_u64().unwrap() > 0);
-    }
-
-    #[tokio::test]
-    async fn 不明なモデルは400とunknown_modelを返す() {
-        let (status, json) = post_json(
-            "/api/compose",
-            serde_json::json!({"model": "no-such", "slots": {}}),
-        )
-        .await;
-
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(json["code"], "unknown-model");
+        assert!(json["negative_tokens"]["chunks"].as_array().unwrap().len() >= 1);
     }
 
     #[tokio::test]
@@ -1690,89 +1802,18 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(json["negative"].as_str().unwrap().ends_with("extra fingers"));
     }
-
-    #[tokio::test]
-    async fn 未知スロットは400とunknown_slotを返す() {
-        let (status, json) = post_json(
-            "/api/compose",
-            serde_json::json!({"model": "noobai-xl-vpred", "slots": {"quality": [{"name": "x"}]}}),
-        )
-        .await;
-
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(json["code"], "unknown-slot");
-    }
-}
 ```
 
-Run: `cd backend && cargo test routers::compose`
-Expected: FAIL(stub は 501 を返す)
+- [ ] **Step 2: テストが通ることを確認**
 
-- [ ] **Step 2: ハンドラを本実装に置換**
+Run: `cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test routers::compose`
+Expected: 5件 PASS
 
-`backend/src/routers/compose.rs` の本体を以下にする:
-
-```rust
-//! compose API(M2a プリセット駆動版)
-
-use std::collections::HashMap;
-
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use axum::{Json, Router};
-use serde::Deserialize;
-
-use crate::routers::support::error_response;
-use crate::services::compose::{ComposeContext, ComposeError, SlotTagIn, compose};
-use crate::state::AppState;
-
-pub fn router() -> Router<AppState> {
-    Router::new().route("/compose", post(handle))
-}
-
-#[derive(Deserialize)]
-struct ComposeRequest {
-    model: String,
-    slots: HashMap<String, Vec<SlotTagIn>>,
-}
-
-/// POST /api/compose — プリセット駆動でスロット構造を直列化する
-/// compose は CPU 軽量(数百トークンの BPE)のため `spawn_blocking` は使わない(spec §3)
-async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) -> Response {
-    let Some(preset) = state.presets.get(&req.model) else {
-        return error_response(
-            StatusCode::BAD_REQUEST,
-            "unknown-model",
-            &format!("不明なモデルプリセット: {}", req.model),
-        );
-    };
-    let ctx = ComposeContext {
-        preset,
-        aliases: &state.aliases,
-    };
-    match compose(&req.slots, &ctx) {
-        Ok(out) => Json(out).into_response(),
-        Err(ComposeError::UnknownSlot(slot)) => error_response(
-            StatusCode::BAD_REQUEST,
-            "unknown-slot",
-            &format!("不明なスロット: {slot}"),
-        ),
-    }
-}
-```
-
-- [ ] **Step 3: テストが通ることを確認**
-
-Run: `cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
-Expected: 全 PASS
-
-- [ ] **Step 4: Commit**
+- [ ] **Step 3: Commit**
 
 ```bash
 git add backend/src/routers/compose.rs
-git commit -m "feat(compose): compose APIをプリセット駆動v2へ更新 [M2a]"
+git commit -m "test(compose): compose APIの契約テスト拡充(negative) [M2a]"
 ```
 
 ---
@@ -2250,10 +2291,23 @@ export function composeOptions(model: string | null, payload: ComposePayload) {
 
 - [ ] **Step 3: テストが通ることを確認**
 
-Run: `cd frontend && npm test -- --run tests/hooks/api/compose.test.ts && npm run typecheck`
-Expected: compose テスト PASS(PreviewPane は Task 16 まで旧 API 参照で typecheck が落ちる場合は、
-PreviewPane の `composeOptions(debouncedPayload)` を `composeOptions(null, debouncedPayload)` に
-暫定変更して型を通す — Task 16 で本修正)
+- [ ] **Step 2.5: PreviewPane を v2 呼び出しへ配線(UI 拡張は Task 16)**
+
+`frontend/src/components/PreviewPane.tsx`: store から modelId を取り、composeOptions に渡す。
+
+```tsx
+  const modelId = useSlotStore((s) => s.modelId);
+  // …
+  const compose = useQuery(composeOptions(modelId, debouncedPayload));
+```
+
+`frontend/tests/components/PreviewPane.test.tsx`: beforeEach を
+`useSlotStore.setState({ slots: emptySlots(), modelId: "noobai-xl-vpred" });` に更新
+(モデル未選択だと enabled: false で既存テストが compose を呼ばなくなるため)。
+表示ロジック・COMPOSE_RESULT の中身はこの時点では変更不要(prompt/tokens のみ参照)。
+
+Run: `cd frontend && npm test -- --run && npm run typecheck`
+Expected: 全 PASS(暫定回避なしで frontend 全体 GREEN を維持)
 
 - [ ] **Step 4: Commit**
 
@@ -2613,7 +2667,14 @@ export function QualitySection() {
   const modelId = useSlotStore((s) => s.modelId);
   const presets = useQuery(modelPresetsOptions());
   const preset = presets.data?.find((p) => p.id === modelId);
-  const tags = preset === undefined ? [] : preset.quality_tags.split(", ");
+  // backend の split_tags と同じ規則(", " 固定にしない)
+  const tags =
+    preset === undefined
+      ? []
+      : preset.quality_tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter((t) => t !== "");
 
   return (
     <section className="border-b border-line/50 px-4 py-2 opacity-85" data-testid="slot-quality">
@@ -3316,6 +3377,8 @@ npx oxlint frontend/ e2e/
 (cd pipeline && python3 -m pytest tests/ -q)
 npm run test:e2e
 ls backend/tests/snapshots/*.snap | wc -l   # → 5(DoD: 代表5プリセットのスナップショット)
+# Docker: seeds 同梱(Task 4)の確認 — 起動時ロードが失敗しないこと
+docker compose up --build -d && sleep 10 && curl -fsS localhost:8000/api/presets/models | head -c 200 && docker compose down
 ```
 
 Expected: 全 PASS + スナップショット5件
@@ -3356,9 +3419,9 @@ git commit -m "docs: M2a完了の状態を反映 [M2a]"
   統合・改修が絡むタスク(1, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18)は sonnet を推奨
 - **Task 5 は compose.rs の全面改修**。M1c の意味論(per_tag 差分コスト・実体テキスト計数)を
   壊さないことが最重要。既知ベクタ(smile=1 等)は M1c の tokens.rs テストに固定済み
-- Task 5 の routers/compose.rs 一時 stub(501)は意図的(Task 8 で本実装)。
-  タスク5-7 の間、compose API は 501 を返すが cargo test は GREEN を維持する
-- e2e はタスク8〜16 の間 RED(API v2 非互換)。per-task 検証では実行せず、Task 17 で復旧
+- Task 5 は compose.rs と routers/compose.rs を同時に v2 化する(stub・テスト無効化はしない)。
+  Task 8 は negative 契約の特性テスト追加のみ(Red フェーズなし)
+- e2e はタスク5〜16 の間 RED(API v2 非互換)。per-task 検証では実行せず、Task 17 で復旧
 - Task 15 で SlotSection のタグ名が button 化されるため、SlotBoard/既存テストのセレクタ調整が
   必要になったら「変更内容と理由」をレポートに記録すること
 - 期待値(トークン数)が絡むテストで失敗した場合は期待値を書き換えず実装を疑い、
