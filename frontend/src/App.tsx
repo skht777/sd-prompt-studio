@@ -4,12 +4,16 @@ import { healthQueryOptions } from "./hooks/api/health";
 import { modelPresetsOptions } from "./hooks/api/presets";
 import BuilderPage from "./pages/BuilderPage";
 import { useSlotStore } from "./stores/slotStore";
+import { OUTPUT_PROFILES } from "./types/validate";
+import type { OutputProfile } from "./types/validate";
 
 export function App() {
   const health = useQuery(healthQueryOptions());
   const presets = useQuery(modelPresetsOptions());
   const modelId = useSlotStore((s) => s.modelId);
   const setModel = useSlotStore((s) => s.setModel);
+  const profile = useSlotStore((s) => s.profile);
+  const setProfile = useSlotStore((s) => s.setProfile);
 
   // 初回ロード時に一覧先頭(ファイル名昇順)を既定選択する
   useEffect(() => {
@@ -35,6 +39,21 @@ export function App() {
             {(presets.data ?? []).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5 text-xs text-muted">
+          出力先:
+          <select
+            aria-label="出力先"
+            value={profile}
+            onChange={(e) => setProfile(e.target.value as OutputProfile)}
+            className="cursor-pointer rounded border border-line bg-s2 px-2 py-1 text-xs text-fg"
+          >
+            {OUTPUT_PROFILES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
               </option>
             ))}
           </select>

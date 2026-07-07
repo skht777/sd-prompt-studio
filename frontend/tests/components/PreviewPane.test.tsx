@@ -90,7 +90,12 @@ function renderPane() {
 
 describe("PreviewPane", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots(), modelId: "noobai-xl-vpred" });
+    useSlotStore.setState({
+      slots: emptySlots(),
+      modelId: "noobai-xl-vpred",
+      dismissed: [],
+      profile: "a1111",
+    });
   });
 
   it("compose結果のトークン数と直列化文字列を表示する", async () => {
@@ -217,5 +222,35 @@ describe("PreviewPane", () => {
     expect(await screen.findByText("更新中…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "コピー" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "ネガティブをコピー" })).toBeDisabled();
+  });
+
+  it("compose結果のwarningsを警告リストに表示する", async () => {
+    const withWarnings = {
+      ...COMPOSE_RESULT,
+      warnings: [
+        {
+          rule: "conflict",
+          severity: "warning",
+          message: "「day」と「night」は矛盾する可能性があります",
+          targets: [
+            { axis: "time_weather", tag: "day" },
+            { axis: "time_weather", tag: "night" },
+          ],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse(withWarnings);
+        }
+        return jsonResponse([]);
+      }),
+    );
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    expect(await screen.findByTestId("warning-list")).toHaveTextContent("矛盾する可能性");
   });
 });

@@ -4,6 +4,7 @@ import { composeOptions, toComposePayload } from "../hooks/api/compose";
 import { modelPresetsOptions } from "../hooks/api/presets";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useSlotStore } from "../stores/slotStore";
+import { WarningList } from "./WarningList";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -52,6 +53,8 @@ export function PreviewPane() {
   // モデル切替時、placeholderData は新結果が届くまで旧モデルの結果を表示し続けるため、
   // isFetching/isPlaceholderData の間は「更新中」を示しコピーを封じる(古い結果のコピー事故を防ぐ)
   const isStale = !isEmpty && (compose.isPlaceholderData || compose.isFetching);
+  // isStale 中(旧結果表示中)は警告も古い可能性があるため出さない(M2a のコピー保護と同方針)
+  const warnings = isEmpty || isStale ? [] : (compose.data?.warnings ?? []);
 
   return (
     <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-s1 p-4">
@@ -68,6 +71,7 @@ export function PreviewPane() {
       >
         {total} <span className="text-sm text-muted">/ 75</span>
       </p>
+      <WarningList warnings={warnings} />
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-bold text-muted">ポジティブ</h2>
         <button
