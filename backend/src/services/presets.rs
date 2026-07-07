@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// `slot_order` が必ず含むべきコンテンツ軸(spec-product §2.1 の subject〜style。
 /// other/negative/quality は `slot_order` の必須対象外)
-const REQUIRED_SLOT_AXES: [&str; 12] = [
+pub const REQUIRED_SLOT_AXES: [&str; 12] = [
     "subject",
     "character",
     "rating",

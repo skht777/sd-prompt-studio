@@ -82,5 +82,12 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
         rules: Arc::new(
             crate::services::rules::RuleSet::load(&seeds.join("rules")).expect("test rules"),
         ),
+        user_db: crate::services::user_db::UserDb::init(
+            cat.path
+                .parent()
+                .expect("tempdir parent")
+                .join("user.sqlite"),
+        )
+        .expect("test user db"),
     }
 }

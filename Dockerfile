@@ -30,6 +30,7 @@ COPY seeds ./seeds
 ENV SEEDS_DIR=/app/seeds
 # WORKDIR /app からは既定値 ../data が /data に解決されてしまうため、両 DB とも明示する
 ENV CATALOG_PATH=/app/data/catalog.sqlite
+ENV USER_DB_PATH=/app/data/user.sqlite
 RUN mkdir -p /app/data && chown studio /app/data
 USER studio
 EXPOSE 8000

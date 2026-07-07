@@ -36,11 +36,12 @@ pub enum ComposeError {
     UnknownSlot(String),
 }
 
-/// リクエストのタグ1個(spec-product §2.1 の {name, weight} サブセット)
-#[derive(Debug, Clone, Deserialize)]
+/// リクエストのタグ1個(spec-product §2.1 の {name, weight} サブセット)。
+/// レシピの `slots_json` 保存にも使うため Serialize も持つ(weight なしはキー自体を省く)
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SlotTagIn {
     pub name: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
 }
 

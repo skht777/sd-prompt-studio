@@ -23,6 +23,10 @@ struct Cli {
     /// seeds ディレクトリ (モデルプリセット・静的シード)
     #[arg(long, env = "SEEDS_DIR", default_value = "../seeds")]
     seeds: std::path::PathBuf,
+
+    /// user.sqlite のパス (レシピ等のユーザーデータ。無ければ起動時に作成)
+    #[arg(long, env = "USER_DB_PATH", default_value = "../data/user.sqlite")]
+    user_db: std::path::PathBuf,
 }
 
 #[tokio::main]
@@ -54,6 +58,11 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("検証ルールのロードに失敗: {e}"))?;
     tracing::info!("プリセット {} 件をロード", presets.all().len());
 
+    // user.sqlite はユーザーデータの置き場のため必ず作成する(失敗は起動エラー)
+    let user_db = sd_prompt_studio_backend::services::user_db::UserDb::init(&cli.user_db)
+        .map_err(|e| anyhow::anyhow!("user.sqlite の初期化に失敗: {e}"))?;
+    tracing::info!("user.sqlite: {}", cli.user_db.display());
+
     let catalog = Catalog::new(cli.catalog);
     // aliases は catalog 由来。catalog 不在時は空マップで縮退(検索 API と同じ縮退方針)
     let aliases = match catalog.load_aliases() {
@@ -84,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(rules),
+        user_db,
     };
     let app = sd_prompt_studio_backend::bootstrap::build_app(state);
 

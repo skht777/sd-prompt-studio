@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::services::catalog::{Catalog, TagVocabulary};
 use crate::services::presets::{PresetRegistry, SlotSeeds};
 use crate::services::rules::RuleSet;
+use crate::services::user_db::UserDb;
 
 /// 起動時にロードした読み取り専用データの共有(M2 設計: 起動時ロード方式)
 #[derive(Clone)]
@@ -19,4 +20,6 @@ pub struct AppState {
     pub vocabulary: Arc<TagVocabulary>,
     /// 検証ルール辞書(seeds/rules/*.yaml。起動時ロード、欠落・不正は起動エラー)
     pub rules: Arc<RuleSet>,
+    /// user.sqlite への接続ファクトリ(レシピ等のユーザーデータ。書き込みはここのみ)
+    pub user_db: UserDb,
 }
