@@ -3,13 +3,13 @@ import { composeOptions, toComposePayload } from "../../../src/hooks/api/compose
 import { emptySlots } from "../../../src/stores/slotStore";
 
 describe("toComposePayload", () => {
-  it("空スロットを落としてタグ名の配列にする", () => {
+  it("空スロットを落としweightは定義時のみ含める", () => {
     const slots = emptySlots();
-    slots.expression = [{ name: "smile" }];
-    slots.attire = [{ name: "school uniform" }, { name: "pleated skirt" }];
+    slots.expression = [{ name: "smile", weight: 0.8 }];
+    slots.attire = [{ name: "school uniform" }];
     expect(toComposePayload(slots)).toEqual({
-      expression: ["smile"],
-      attire: ["school uniform", "pleated skirt"],
+      expression: [{ name: "smile", weight: 0.8 }],
+      attire: [{ name: "school uniform" }],
     });
   });
 
@@ -19,8 +19,11 @@ describe("toComposePayload", () => {
 });
 
 describe("composeOptions", () => {
-  it("payloadが空のときはクエリを無効化する", () => {
-    expect(composeOptions({}).enabled).toBe(false);
-    expect(composeOptions({ expression: ["smile"] }).enabled).toBe(true);
+  it("モデル未選択または空payloadのときはクエリを無効化する", () => {
+    expect(composeOptions(null, { expression: [{ name: "smile" }] }).enabled).toBe(false);
+    expect(composeOptions("noobai-xl-vpred", {}).enabled).toBe(false);
+    expect(composeOptions("noobai-xl-vpred", { expression: [{ name: "smile" }] }).enabled).toBe(
+      true,
+    );
   });
 });

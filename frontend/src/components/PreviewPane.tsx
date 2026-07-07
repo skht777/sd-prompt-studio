@@ -8,9 +8,10 @@ import { useSlotStore } from "../stores/slotStore";
 // スロット変更は 300ms debounce してから compose API を呼ぶ(結果をローカルで再計算しない)
 export function PreviewPane() {
   const slots = useSlotStore((s) => s.slots);
+  const modelId = useSlotStore((s) => s.modelId);
   const payload = useMemo(() => toComposePayload(slots), [slots]);
   const debouncedPayload = useDebouncedValue(payload, 300);
-  const compose = useQuery(composeOptions(debouncedPayload));
+  const compose = useQuery(composeOptions(modelId, debouncedPayload));
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   // placeholderData は enabled: false でも直前の成功 data を残すため、

@@ -27,7 +27,7 @@ function renderPane() {
 
 describe("PreviewPane", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots() });
+    useSlotStore.setState({ slots: emptySlots(), modelId: "noobai-xl-vpred" });
   });
 
   it("compose結果のトークン数と直列化文字列を表示する", async () => {
