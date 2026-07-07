@@ -7,6 +7,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 
+use crate::routers::support::error_response;
 use crate::services::catalog::CatalogError;
 use crate::state::AppState;
 
@@ -74,15 +75,6 @@ async fn detail(State(state): State<AppState>, Path(name): Path<String>) -> Resp
             &e.to_string(),
         ),
     }
-}
-
-/// 共通エラーモデル {"error", "code"}(spec-architecture)
-fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(serde_json::json!({ "error": message, "code": code })),
-    )
-        .into_response()
 }
 
 #[cfg(test)]

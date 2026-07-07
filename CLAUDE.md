@@ -6,8 +6,8 @@ Danbooru タグベースのアニメ系画像生成モデル(Illustrious XL / No
 
 ## 現在の状態
 
-M1 ハーネス構築済み(backend/frontend/e2e/pipeline/seeds/CI/Docker)。機能実装はこれから。
-まず docs/ の仕様書を読むこと:
+M1 完了: catalog 生成 pipeline(M1a)/ タグ検索 API+カタログ UI(M1b)/ 最小ビルダー(M1c)。
+M2(モデルプリセット・検証エンジン・文法エンジンの本格拡張)はこれから。まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
 - `docs/spec-architecture.md` — 技術構成(Rust axum + React、pipeline、スキーマ、マイルストーン)
@@ -25,7 +25,7 @@ M1 ハーネス構築済み(backend/frontend/e2e/pipeline/seeds/CI/Docker)。機
 
 ```bash
 # 開発サーバー (別ターミナルで並走)
-cd backend && cargo run                 # API: http://localhost:8000
+cd backend && cargo run                 # API: http://localhost:8000 (--catalog / 環境変数 CATALOG_PATH で catalog.sqlite を指定。既定 ../data/catalog.sqlite)
 cd frontend && npm run dev              # UI:  http://localhost:5173 (/api は 8000 へ proxy)
 
 # バックエンド

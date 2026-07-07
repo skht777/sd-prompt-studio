@@ -29,11 +29,11 @@ afterAll(() => {
   }
 });
 
-function renderCatalog() {
+function renderCatalog(onSelect: (hit: unknown) => void = () => {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <TagCatalog />
+      <TagCatalog onSelect={onSelect} />
     </QueryClientProvider>,
   );
 }
@@ -89,5 +89,21 @@ describe("TagCatalog", () => {
 
     await screen.findByText("school uniform");
     expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain("axis=attire");
+  });
+
+  it("行クリックでonSelectにヒットが渡る", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(HITS) }),
+    );
+    const onSelect = vi.fn();
+    renderCatalog(onSelect);
+
+    fireEvent.change(screen.getByPlaceholderText("タグを検索(日本語可)"), {
+      target: { value: "せいふく" },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: /school uniform/u }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ name: "school uniform" }));
   });
 });

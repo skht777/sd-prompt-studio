@@ -8,6 +8,7 @@ use crate::state::AppState;
 /// API ルーター + 静的ファイル配信を組み立てる
 pub fn build_app(state: AppState) -> Router {
     let api = Router::new()
+        .merge(crate::routers::compose::router())
         .merge(crate::routers::health::router())
         .merge(crate::routers::tags::router())
         .with_state(state);

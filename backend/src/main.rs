@@ -27,6 +27,10 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
+
+    // CLIP tokenizer の vocab 構築(高コスト)を初回リクエスト前に済ませる
+    sd_prompt_studio_backend::services::tokens::warmup();
+
     if !cli.catalog.exists() {
         tracing::warn!(
             "catalog が見つかりません: {}(検索 API は 503 になります。pipeline で生成してください)",
