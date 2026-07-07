@@ -5,16 +5,78 @@ import { PreviewPane } from "../../src/components/PreviewPane";
 import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
 
 const COMPOSE_RESULT = {
-  prompt: "smile, school uniform",
+  prompt: "smile, school uniform, masterpiece",
+  negative: "lowres, extra fingers",
   tokens: {
-    total: 4,
+    total: 6,
     per_tag: [
       { tag: "smile", count: 1 },
-      { tag: "school uniform", count: 2 },
+      { tag: "school uniform", count: 3 },
+      { tag: "masterpiece", count: 2 },
     ],
-    chunks: [4],
+    chunks: [6],
   },
+  negative_tokens: { total: 4, chunks: [4] },
 };
+
+const MODEL_PRESETS_RESPONSE = [
+  {
+    id: "noobai-xl-vpred",
+    arch: "noobai",
+    name: "NoobAI XL (V-pred)",
+    slot_order: [],
+    quality_tags: "masterpiece",
+    quality_position: "tail",
+    negative_preset: "lowres",
+    year_tags: [],
+    gen_params: {
+      cfg: "4-5",
+      steps: "28-35",
+      sampler: "Euler",
+      notes: "V-pred: RescaleCFG(0.2)",
+    },
+    emphasis_policy: "conservative",
+    tag_format: "danbooru",
+  },
+];
+
+function jsonResponse(body: unknown) {
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+}
+
+function stubApi() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/compose")) {
+        return jsonResponse(COMPOSE_RESULT);
+      }
+      if (url.includes("/api/presets/models")) {
+        return jsonResponse(MODEL_PRESETS_RESPONSE);
+      }
+      return jsonResponse({});
+    }),
+  );
+}
+
+// compose だけ永久に pending のままにするスタブ(初回 fetch 未着の状態を再現)。
+// モデル切替直後など「新結果が届くまでは古い結果を出さない/コピーさせない」ことの検証に使う
+function stubApiPendingCompose() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/compose")) {
+        return new Promise(() => {});
+      }
+      if (url.includes("/api/presets/models")) {
+        return jsonResponse(MODEL_PRESETS_RESPONSE);
+      }
+      return jsonResponse({});
+    }),
+  );
+}
 
 function renderPane() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -31,24 +93,27 @@ describe("PreviewPane", () => {
   });
 
   it("compose結果のトークン数と直列化文字列を表示する", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(COMPOSE_RESULT) }),
-    );
+    stubApi();
     useSlotStore.getState().addTag("expression", "smile");
     useSlotStore.getState().addTag("attire", "school uniform");
     renderPane();
 
-    expect(await screen.findByText("smile, school uniform")).toBeInTheDocument();
-    expect(screen.getByTestId("token-total")).toHaveTextContent("4 / 75");
+    expect(await screen.findByText("smile, school uniform, masterpiece")).toBeInTheDocument();
+    expect(screen.getByTestId("token-total")).toHaveTextContent("6 / 75");
   });
 
-  it("スロットが空のときはAPIを呼ばずプレースホルダを出す", () => {
-    const fetchMock = vi.fn();
+  it("スロットが空のときはcompose APIを呼ばずプレースホルダを出す", () => {
+    // 推奨生成パラメータ表示のためプリセット一覧は常時取得するが、
+    // compose は空ペイロードでは呼ばれないことを確認する
+    const fetchMock = vi.fn((_input: RequestInfo | URL) =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve([]) }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     renderPane();
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("/api/compose"))).toHaveLength(
+      0,
+    );
     expect(screen.getByTestId("prompt-preview")).toHaveTextContent(
       "タグを追加するとここに直列化結果が表示されます",
     );
@@ -56,10 +121,7 @@ describe("PreviewPane", () => {
   });
 
   it("コピーでクリップボードに直列化文字列を書き込む", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(COMPOSE_RESULT) }),
-    );
+    stubApi();
     const writeText = vi.fn().mockResolvedValue(undefined);
     // jsdom に navigator.clipboard が無いためテスト内でのみ定義する
     Object.defineProperty(navigator, "clipboard", {
@@ -68,24 +130,21 @@ describe("PreviewPane", () => {
     });
     useSlotStore.getState().addTag("expression", "smile");
     renderPane();
-    await screen.findByText("smile, school uniform");
+    await screen.findByText("smile, school uniform, masterpiece");
 
     fireEvent.click(screen.getByRole("button", { name: "コピー" }));
 
-    expect(writeText).toHaveBeenCalledWith("smile, school uniform");
+    expect(writeText).toHaveBeenCalledWith("smile, school uniform, masterpiece");
     expect(await screen.findByText("コピーしました")).toBeInTheDocument();
   });
 
   it("タグを全削除するとプレースホルダ表示に戻る", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(COMPOSE_RESULT) }),
-    );
+    stubApi();
     useSlotStore.getState().addTag("expression", "smile");
     useSlotStore.getState().addTag("attire", "school uniform");
     renderPane();
 
-    expect(await screen.findByText("smile, school uniform")).toBeInTheDocument();
+    expect(await screen.findByText("smile, school uniform, masterpiece")).toBeInTheDocument();
 
     act(() => {
       useSlotStore.getState().removeTag("expression", "smile");
@@ -99,10 +158,7 @@ describe("PreviewPane", () => {
   });
 
   it("クリップボード書き込み失敗時にフィードバックを出す", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(COMPOSE_RESULT) }),
-    );
+    stubApi();
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     // jsdom に navigator.clipboard が無いためテスト内でのみ定義する
     Object.defineProperty(navigator, "clipboard", {
@@ -111,10 +167,54 @@ describe("PreviewPane", () => {
     });
     useSlotStore.getState().addTag("expression", "smile");
     renderPane();
-    await screen.findByText("smile, school uniform");
+    await screen.findByText("smile, school uniform, masterpiece");
 
     fireEvent.click(screen.getByRole("button", { name: "コピー" }));
 
     expect(await screen.findByText("コピーできませんでした")).toBeInTheDocument();
+  });
+
+  it("ネガティブ欄とそのトークン数を表示しコピーできる", async () => {
+    stubApi();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    expect(await screen.findByText("lowres, extra fingers")).toBeInTheDocument();
+    expect(screen.getByTestId("negative-total")).toHaveTextContent("4 / 75");
+    fireEvent.click(screen.getByRole("button", { name: "ネガティブをコピー" }));
+    expect(writeText).toHaveBeenCalledWith("lowres, extra fingers");
+  });
+
+  it("推奨生成パラメータを表示する", async () => {
+    stubApi();
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    expect(await screen.findByText("CFG 4-5")).toBeInTheDocument();
+    expect(screen.getByText(/RescaleCFG/u)).toBeInTheDocument();
+  });
+
+  it("モデル未選択のときはcompose APIを呼ばない", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    useSlotStore.setState({ modelId: null });
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("/api/compose"))).toHaveLength(
+      0,
+    );
+  });
+
+  it("compose結果が届くまで「更新中」を表示しコピーを無効にする", async () => {
+    // モデル切替直後などは placeholderData で旧結果が残るため、
+    // isFetching/isPlaceholderData 中は新結果が届くまでコピー不能を維持する必要がある
+    stubApiPendingCompose();
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    expect(await screen.findByText("更新中…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "コピー" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "ネガティブをコピー" })).toBeDisabled();
   });
 });
