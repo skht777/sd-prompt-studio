@@ -50,6 +50,8 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("プリセットのロードに失敗: {e}"))?;
     let slot_seeds = SlotSeeds::load(&cli.seeds.join("slots"))
         .map_err(|e| anyhow::anyhow!("静的シードのロードに失敗: {e}"))?;
+    let rules = sd_prompt_studio_backend::services::rules::RuleSet::load(&cli.seeds.join("rules"))
+        .map_err(|e| anyhow::anyhow!("検証ルールのロードに失敗: {e}"))?;
     tracing::info!("プリセット {} 件をロード", presets.all().len());
 
     let catalog = Catalog::new(cli.catalog);
@@ -81,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         slot_seeds: Arc::new(slot_seeds),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
+        rules: Arc::new(rules),
     };
     let app = sd_prompt_studio_backend::bootstrap::build_app(state);
 

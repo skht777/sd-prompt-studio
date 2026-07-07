@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::services::catalog::{Catalog, TagVocabulary};
 use crate::services::presets::{PresetRegistry, SlotSeeds};
+use crate::services::rules::RuleSet;
 
 /// 起動時にロードした読み取り専用データの共有(M2 設計: 起動時ロード方式)
 #[derive(Clone)]
@@ -16,4 +17,6 @@ pub struct AppState {
     pub aliases: Arc<HashMap<String, String>>,
     /// catalog の全タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退
     pub vocabulary: Arc<TagVocabulary>,
+    /// 検証ルール辞書(seeds/rules/*.yaml。起動時ロード、欠落・不正は起動エラー)
+    pub rules: Arc<RuleSet>,
 }

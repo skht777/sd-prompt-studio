@@ -1,0 +1,15 @@
+# 品質語彙のスロット手動投入を検出(spec-product §3.4 quality-position)
+# 品質タグはプリセットが quality_position に従い自動配置するため、手動分は削除を提案する
+rule: quality-position
+severity: warning
+params:
+  vocab:
+    - masterpiece
+    - best quality
+    - amazing quality
+    - very aesthetic
+    - absurdres
+    - newest
+    - highres
+    - high quality
+    - ultra-detailed

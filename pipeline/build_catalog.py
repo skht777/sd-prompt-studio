@@ -288,6 +288,15 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
         for tag in data.get("tags", []):
             if normalize_tag_name(tag) not in known:
                 errors.append(f"slots/subject.yaml: 存在しないタグ: {tag}")
+    # rules/negative-form.yaml の置換先はユーザーに提示するタグのため突合する(M2b 設計 §6)。
+    # 検出キー(否定形)はカタログ非実在が前提のため対象外
+    negative_form = seeds_dir / "rules" / "negative-form.yaml"
+    if negative_form.exists():
+        data = yaml.safe_load(negative_form.read_text(encoding="utf-8"))
+        replacements = (data.get("params") or {}).get("replacements") or {}
+        for replacement in replacements.values():
+            if normalize_tag_name(replacement) not in known:
+                errors.append(f"rules/negative-form.yaml: 存在しないタグ: {replacement}")
     return errors
 
 

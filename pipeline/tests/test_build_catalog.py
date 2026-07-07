@@ -330,6 +330,29 @@ def test_validate_seedsはslots_subjectの未知タグを検出する(db_with_ta
     assert not any("rating" in e for e in errors)
 
 
+def test_seeds検証はrulesの置換先タグを突合する(db_with_tags, tmp_path):
+    # negative-form の置換先はユーザーに提示するタグのため実在を要求する
+    _write_seed(
+        tmp_path / "rules",
+        "negative-form.yaml",
+        "rule: negative-form\nseverity: warning\n"
+        "params:\n  replacements:\n    no wings: no_such_replacement\n",
+    )
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+    assert any("no_such_replacement" in e for e in errors)
+
+
+def test_seeds検証はrulesの検出キーを突合しない(db_with_tags, tmp_path):
+    # 検出キー(否定形)はカタログ非実在が前提のため突合対象外。置換先が実在すればエラーなし
+    _write_seed(
+        tmp_path / "rules",
+        "negative-form.yaml",
+        "rule: negative-form\nseverity: warning\n"
+        "params:\n  replacements:\n    without any hair: long hair\n",
+    )
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
 def test_規模検証はミニカタログでは件数存在のみ確認する(db_full):
     assert build_catalog.check_scale(db_full, mini=True) == []
 

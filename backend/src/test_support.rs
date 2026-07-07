@@ -78,5 +78,8 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
         slot_seeds: Arc::new(SlotSeeds::load(&seeds.join("slots")).expect("test slot seeds")),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
+        rules: Arc::new(
+            crate::services::rules::RuleSet::load(&seeds.join("rules")).expect("test rules"),
+        ),
     }
 }
