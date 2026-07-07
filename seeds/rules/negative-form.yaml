@@ -1,0 +1,13 @@
+# 否定形表現 → Danbooru の肯定形タグへの置換提案(spec-product §3.4)
+# キーはカタログに存在しない否定形(実カタログで非実在を確認済み)、
+# 値は実在する正準タグ(pipeline validate_seeds で突合される)
+rule: negative-form
+severity: warning
+params:
+  replacements:
+    without humans: no humans
+    no clothes: nude
+    without clothes: nude
+    no sleeves: sleeveless
+    no background: simple background
+    without background: simple background

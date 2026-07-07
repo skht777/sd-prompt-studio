@@ -1,5 +1,6 @@
 //! catalog.sqlite への読み取り専用アクセス(検索・タグ詳細)
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
@@ -33,6 +34,13 @@ pub struct TagHit {
     pub matched_via: String,
 }
 
+/// decompose の軸振り分けに使うタグ情報
+#[derive(Debug, Clone)]
+pub struct TagRouteInfo {
+    pub axis: Option<String>,
+    pub category: i64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct TagDetail {
     pub name: String,
@@ -49,6 +57,15 @@ pub struct TagDetail {
 #[derive(Clone)]
 pub struct Catalog {
     path: PathBuf,
+}
+
+/// 起動時にロードする catalog の全タグ語彙(M2 設計 §6 unknown-tag 判定用)
+/// - `names`: 存在判定用。空 = catalog 縮退(unknown-tag ルールは発火させない)
+/// - `by_popularity`: `post_count` 降順。前方一致の近傍候補を先頭から拾うと人気順になる
+#[derive(Debug, Default)]
+pub struct TagVocabulary {
+    pub names: HashSet<String>,
+    pub by_popularity: Vec<String>,
 }
 
 impl Catalog {
@@ -160,13 +177,54 @@ impl Catalog {
 
     /// aliases 全対(antecedent → consequent)をロードする。
     /// 起動時に1回呼び、compose のエイリアス正準化に使う(M2 設計: 起動時ロード方式)
-    pub fn load_aliases(&self) -> Result<std::collections::HashMap<String, String>, CatalogError> {
+    pub fn load_aliases(&self) -> Result<HashMap<String, String>, CatalogError> {
         let conn = self.open()?;
         let mut stmt = conn.prepare("SELECT antecedent, consequent FROM aliases")?;
         let map = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<Result<_, _>>()?;
         Ok(map)
+    }
+
+    /// 複数タグ名の axis/category を1クエリで引く(decompose の軸振り分け用)
+    pub fn lookup_axes(
+        &self,
+        names: &[String],
+    ) -> Result<HashMap<String, TagRouteInfo>, CatalogError> {
+        if names.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let conn = self.open()?;
+        // IN 句のプレースホルダを件数分生成(値はすべてバインド — SQL 構造は固定形)
+        let placeholders = vec!["?"; names.len()].join(", ");
+        let sql = format!("SELECT name, axis, category FROM tags WHERE name IN ({placeholders})");
+        let mut stmt = conn.prepare(&sql)?;
+        let map = stmt
+            .query_map(rusqlite::params_from_iter(names.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    TagRouteInfo {
+                        axis: r.get(1)?,
+                        category: r.get(2)?,
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(map)
+    }
+
+    /// tags 全名を `post_count` 降順でロードする(起動時に1回)
+    pub fn load_tag_vocabulary(&self) -> Result<TagVocabulary, CatalogError> {
+        let conn = self.open()?;
+        let mut stmt = conn.prepare("SELECT name FROM tags ORDER BY post_count DESC, name")?;
+        let by_popularity: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let names = by_popularity.iter().cloned().collect();
+        Ok(TagVocabulary {
+            names,
+            by_popularity,
+        })
     }
 }
 
@@ -239,7 +297,7 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 8);
+        assert_eq!(n, 9);
         // 読み取り専用: 書き込みは失敗する
         assert!(conn.execute("DELETE FROM tags", []).is_err());
     }
@@ -335,7 +393,7 @@ mod tests {
         let cat = build_test_catalog();
         let catalog = Catalog::new(&cat.path);
 
-        // "^_^" は正規化で "^ ^"(3文字)になり FTS に流れるが、リテラル化で安全
+        // "^_^" は顔文字として正規化でも保持され、そのまま FTS に流れるが、リテラル化で安全
         let hits = catalog.search("^_^", None, 50).unwrap();
         // ヒットの有無より「エラーにならない」ことが本質
         let _ = hits;
@@ -428,5 +486,37 @@ mod tests {
             map.get("seifuku").map(String::as_str),
             Some("school uniform")
         );
+    }
+
+    #[test]
+    fn タグ語彙をpost数降順でロードできる() {
+        let cat = build_test_catalog();
+        let vocab = Catalog::new(&cat.path).load_tag_vocabulary().unwrap();
+        assert!(vocab.names.contains("school uniform"));
+        assert_eq!(vocab.names.len(), vocab.by_popularity.len());
+        // post_count 降順: 1girl(4114588) が先頭
+        assert_eq!(vocab.by_popularity[0], "1girl");
+    }
+
+    #[test]
+    fn 複数タグのaxisとcategoryを一括で引ける() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+        let names = vec![
+            "smile".to_string(),
+            "wlop".to_string(),
+            "no such tag".to_string(),
+        ];
+        let map = catalog.lookup_axes(&names).unwrap();
+        assert_eq!(map.len(), 2);
+        assert_eq!(map["smile"].axis.as_deref(), Some("expression"));
+        assert_eq!(map["wlop"].category, 1);
+        assert!(!map.contains_key("no such tag"));
+    }
+
+    #[test]
+    fn 空のタグ名リストは空マップを返す() {
+        let cat = build_test_catalog();
+        assert!(Catalog::new(&cat.path).lookup_axes(&[]).unwrap().is_empty());
     }
 }

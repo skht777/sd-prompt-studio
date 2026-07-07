@@ -1,0 +1,3 @@
+# 75トークン超過(spec-product §3.4)。切り捨て系プロファイルでは error に昇格(Rust側)
+rule: token-overflow
+severity: warning

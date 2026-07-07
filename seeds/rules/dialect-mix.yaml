@@ -1,0 +1,25 @@
+# Pony系方言タグ × Illustrious/NoobAI系プリセット(spec-product §3.4)
+# マーカーは正準名(underscore→スペース変換後)。score系・source系・rating系はPony V6の学習語彙
+rule: dialect-mix
+severity: error
+params:
+  applies_to_arch: [illustrious, noobai]
+  markers:
+    - score 9
+    - score 8
+    - score 7
+    - score 6
+    - score 5
+    - score 4
+    - score 8 up
+    - score 7 up
+    - score 6 up
+    - score 5 up
+    - score 4 up
+    - source anime
+    - source cartoon
+    - source furry
+    - source pony
+    - rating safe
+    - rating questionable
+    - rating explicit

@@ -61,3 +61,8 @@ export interface SlotTag {
   name: string;
   weight?: number;
 }
+
+// バックエンドからの axis 文字列を SlotAxis に絞り込む(warning targets / decompose slots 用)
+export function isSlotAxis(value: string): value is SlotAxis {
+  return (SLOT_AXES as readonly string[]).includes(value);
+}

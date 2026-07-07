@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PreviewPane } from "../../src/components/PreviewPane";
+import { toComposePayload } from "../../src/hooks/api/compose";
 import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
 
 const COMPOSE_RESULT = {
@@ -17,6 +18,7 @@ const COMPOSE_RESULT = {
     chunks: [6],
   },
   negative_tokens: { total: 4, chunks: [4] },
+  warnings: [],
 };
 
 const MODEL_PRESETS_RESPONSE = [
@@ -89,7 +91,12 @@ function renderPane() {
 
 describe("PreviewPane", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots(), modelId: "noobai-xl-vpred" });
+    useSlotStore.setState({
+      slots: emptySlots(),
+      modelId: "noobai-xl-vpred",
+      dismissed: [],
+      profile: "a1111",
+    });
   });
 
   it("compose結果のトークン数と直列化文字列を表示する", async () => {
@@ -216,5 +223,66 @@ describe("PreviewPane", () => {
     expect(await screen.findByText("更新中…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "コピー" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "ネガティブをコピー" })).toBeDisabled();
+  });
+
+  it("compose結果のwarningsを警告リストに表示する", async () => {
+    const withWarnings = {
+      ...COMPOSE_RESULT,
+      warnings: [
+        {
+          rule: "conflict",
+          severity: "warning",
+          message: "「day」と「night」は矛盾する可能性があります",
+          targets: [
+            { axis: "time_weather", tag: "day" },
+            { axis: "time_weather", tag: "night" },
+          ],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse(withWarnings);
+        }
+        return jsonResponse([]);
+      }),
+    );
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    expect(await screen.findByTestId("warning-list")).toHaveTextContent("矛盾する可能性");
+  });
+
+  it("isStale中は前回結果にwarningsがあっても警告リストを表示しない", async () => {
+    // compose が pending のまま戻らない状況(モデル切替直後など)を再現しつつ、
+    // 直前に warnings 付き結果がキャッシュされていても isStale 中は出さないことを確認する回帰テスト
+    stubApiPendingCompose();
+    useSlotStore.getState().addTag("expression", "smile");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const payload = toComposePayload(useSlotStore.getState().slots);
+    client.setQueryData(["compose", "noobai-xl-vpred", "a1111", payload], {
+      ...COMPOSE_RESULT,
+      warnings: [
+        {
+          rule: "conflict",
+          severity: "warning",
+          message: "「day」と「night」は矛盾する可能性があります",
+          targets: [
+            { axis: "time_weather", tag: "day" },
+            { axis: "time_weather", tag: "night" },
+          ],
+        },
+      ],
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <PreviewPane />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("更新中…")).toBeInTheDocument();
+    expect(screen.queryByTestId("warning-list")).toBeNull();
   });
 });

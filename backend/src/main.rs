@@ -23,6 +23,10 @@ struct Cli {
     /// seeds ディレクトリ (モデルプリセット・静的シード)
     #[arg(long, env = "SEEDS_DIR", default_value = "../seeds")]
     seeds: std::path::PathBuf,
+
+    /// user.sqlite のパス (レシピ等のユーザーデータ。無ければ起動時に作成)
+    #[arg(long, env = "USER_DB_PATH", default_value = "../data/user.sqlite")]
+    user_db: std::path::PathBuf,
 }
 
 #[tokio::main]
@@ -50,7 +54,14 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("プリセットのロードに失敗: {e}"))?;
     let slot_seeds = SlotSeeds::load(&cli.seeds.join("slots"))
         .map_err(|e| anyhow::anyhow!("静的シードのロードに失敗: {e}"))?;
+    let rules = sd_prompt_studio_backend::services::rules::RuleSet::load(&cli.seeds.join("rules"))
+        .map_err(|e| anyhow::anyhow!("検証ルールのロードに失敗: {e}"))?;
     tracing::info!("プリセット {} 件をロード", presets.all().len());
+
+    // user.sqlite はユーザーデータの置き場のため必ず作成する(失敗は起動エラー)
+    let user_db = sd_prompt_studio_backend::services::user_db::UserDb::init(&cli.user_db)
+        .map_err(|e| anyhow::anyhow!("user.sqlite の初期化に失敗: {e}"))?;
+    tracing::info!("user.sqlite: {}", cli.user_db.display());
 
     let catalog = Catalog::new(cli.catalog);
     // aliases は catalog 由来。catalog 不在時は空マップで縮退(検索 API と同じ縮退方針)
@@ -64,11 +75,25 @@ async fn main() -> anyhow::Result<()> {
             std::collections::HashMap::new()
         }
     };
+    // タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退(ルール側で発火抑止)
+    let vocabulary = match catalog.load_tag_vocabulary() {
+        Ok(v) => {
+            tracing::info!("タグ語彙 {} 件をロード", v.by_popularity.len());
+            v
+        }
+        Err(e) => {
+            tracing::warn!("タグ語彙をロードできません({e})。unknown-tag 検証は無効になります");
+            sd_prompt_studio_backend::services::catalog::TagVocabulary::default()
+        }
+    };
     let state = AppState {
         catalog,
         presets: Arc::new(presets),
         slot_seeds: Arc::new(slot_seeds),
         aliases: Arc::new(aliases),
+        vocabulary: Arc::new(vocabulary),
+        rules: Arc::new(rules),
+        user_db,
     };
     let app = sd_prompt_studio_backend::bootstrap::build_app(state);
 

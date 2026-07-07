@@ -1,4 +1,4 @@
-//! compose API(M2a プリセット駆動版)
+//! compose API(M2a プリセット駆動版 + M2b 検証統合)
 
 use std::collections::HashMap;
 
@@ -7,10 +7,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::routers::support::error_response;
-use crate::services::compose::{ComposeContext, ComposeError, SlotTagIn, compose};
+use crate::services::compose::{
+    ComposeContext, ComposeError, ComposeOutput, SlotTagIn, canonicalize, serialize_board,
+};
+use crate::services::validate::{Profile, ValidateContext, Warning, validate};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -20,11 +23,21 @@ pub fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 struct ComposeRequest {
     model: String,
+    /// 出力先プロファイル(省略時 = a1111。連結系/切り捨て系で警告の重大度が変わる)
+    #[serde(default)]
+    profile: Option<String>,
     slots: HashMap<String, Vec<SlotTagIn>>,
 }
 
-/// POST /api/compose — プリセット駆動でスロット構造を直列化する
-/// compose は CPU 軽量(数百トークンの BPE)のため `spawn_blocking` は使わない(spec §3)
+#[derive(Serialize)]
+struct ComposeResponse {
+    #[serde(flatten)]
+    output: ComposeOutput,
+    warnings: Vec<Warning>,
+}
+
+/// POST /api/compose — プリセット駆動でスロット構造を直列化し、検証結果を warnings に載せる
+/// compose/validate は CPU 軽量のため `spawn_blocking` は使わない(spec §3)
 async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) -> Response {
     let Some(preset) = state.presets.get(&req.model) else {
         return error_response(
@@ -33,18 +46,46 @@ async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) 
             &format!("不明なモデルプリセット: {}", req.model),
         );
     };
+    let profile = match req.profile.as_deref() {
+        None => Profile::A1111,
+        Some(s) => match Profile::parse(s) {
+            Some(p) => p,
+            None => {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "unknown-profile",
+                    &format!("不明な出力先プロファイル: {s}"),
+                );
+            }
+        },
+    };
     let ctx = ComposeContext {
         preset,
         aliases: &state.aliases,
     };
-    match compose(&req.slots, &ctx) {
-        Ok(out) => Json(out).into_response(),
-        Err(ComposeError::UnknownSlot(slot)) => error_response(
-            StatusCode::BAD_REQUEST,
-            "unknown-slot",
-            &format!("不明なスロット: {slot}"),
-        ),
-    }
+    let board = match canonicalize(&req.slots, &ctx) {
+        Ok(board) => board,
+        Err(ComposeError::UnknownSlot(slot)) => {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "unknown-slot",
+                &format!("不明なスロット: {slot}"),
+            );
+        }
+    };
+    let output = serialize_board(&board, &ctx);
+    let warnings = validate(
+        &board,
+        &output,
+        &ValidateContext {
+            preset,
+            rules: &state.rules,
+            vocabulary: &state.vocabulary,
+            seeds: &state.slot_seeds,
+            profile,
+        },
+    );
+    Json(ComposeResponse { output, warnings }).into_response()
 }
 
 #[cfg(test)]
@@ -156,5 +197,54 @@ mod tests {
                 .unwrap()
                 .ends_with("extra fingers")
         );
+    }
+
+    #[tokio::test]
+    async fn composeAPIがwarningsを返す() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {"expression": [{"name": "smile"}]}
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(json["warnings"].as_array().is_some());
+    }
+
+    #[tokio::test]
+    async fn 不明なプロファイルは400とunknown_profileを返す() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({"model": "noobai-xl-vpred", "profile": "sd-webui", "slots": {}}),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "unknown-profile");
+    }
+
+    #[tokio::test]
+    async fn 方言タグの警告がAPI経由で返る() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {"style": [{"name": "score_9"}]}
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let warnings = json["warnings"].as_array().unwrap();
+        let dialect = warnings.iter().find(|w| w["rule"] == "dialect-mix");
+        assert!(dialect.is_some(), "dialect-mix が返ること: {warnings:?}");
+        let w = dialect.unwrap();
+        assert_eq!(w["severity"], "error");
+        // targets はリクエスト時の表記(source)
+        assert_eq!(w["targets"][0]["tag"], "score_9");
+        assert_eq!(w["fix"]["action"], "remove_tags");
     }
 }

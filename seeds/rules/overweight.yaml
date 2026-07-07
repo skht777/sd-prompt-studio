@@ -1,0 +1,5 @@
+# 重み超過 = Deep Fried の恐れ(spec-product §3.4)。実用レンジ上限 1.5
+rule: overweight
+severity: warning
+params:
+  max_weight: 1.5

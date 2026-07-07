@@ -33,6 +33,7 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
           ('classroom', 0, 'location', 120000),
           ('wlop', 1, NULL, 7806),
           ('hatsune miku', 4, NULL, 110000),
+          ('watercolor (medium)', 0, NULL, 60000),
           ('^_^', 0, 'expression', 71068);
 
         INSERT INTO aliases(antecedent, consequent) VALUES
@@ -71,10 +72,22 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
     let seeds = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds");
     let catalog = Catalog::new(&cat.path);
     let aliases = catalog.load_aliases().unwrap_or_default();
+    let vocabulary = catalog.load_tag_vocabulary().unwrap_or_default();
     crate::state::AppState {
         catalog,
         presets: Arc::new(PresetRegistry::load(&seeds.join("models")).expect("test presets")),
         slot_seeds: Arc::new(SlotSeeds::load(&seeds.join("slots")).expect("test slot seeds")),
         aliases: Arc::new(aliases),
+        vocabulary: Arc::new(vocabulary),
+        rules: Arc::new(
+            crate::services::rules::RuleSet::load(&seeds.join("rules")).expect("test rules"),
+        ),
+        user_db: crate::services::user_db::UserDb::init(
+            cat.path
+                .parent()
+                .expect("tempdir parent")
+                .join("user.sqlite"),
+        )
+        .expect("test user db"),
     }
 }

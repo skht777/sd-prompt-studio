@@ -1,0 +1,13 @@
+# 矛盾ペア(spec-product §3.4)。同一軸内の語包含(smile ⊂ light smile)は info で別扱い(Rust側)
+# ペアは正準名(スペース区切り)で記載。初期は物理的に両立しない少数ペアのみ、YAML追加で拡張
+rule: conflict
+severity: warning
+params:
+  pairs:
+    - [day, night]
+    - [indoors, outdoors]
+    - [open mouth, closed mouth]
+    - [standing, sitting]
+    - [from above, from below]
+    - [solo, multiple girls]
+    - [solo, multiple boys]

@@ -1,7 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { SlotAxis, SlotTag } from "../../types/slots";
+import type { ComposeWarning, OutputProfile } from "../../types/validate";
 
-// backend routers/compose.rs (M2a v2) のレスポンスと対応
+// backend routers/compose.rs (M2b v2.1) のレスポンスと対応
 export interface ComposeResult {
   prompt: string;
   negative: string;
@@ -14,6 +15,7 @@ export interface ComposeResult {
     total: number;
     chunks: number[];
   };
+  warnings: ComposeWarning[];
 }
 
 export type ComposePayload = Record<string, { name: string; weight?: number }[]>;
@@ -33,11 +35,15 @@ export function toComposePayload(slots: Record<SlotAxis, SlotTag[]>): ComposePay
   );
 }
 
-async function fetchCompose(model: string, payload: ComposePayload): Promise<ComposeResult> {
+async function fetchCompose(
+  model: string,
+  payload: ComposePayload,
+  profile: OutputProfile,
+): Promise<ComposeResult> {
   const res = await fetch("/api/compose", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, slots: payload }),
+    body: JSON.stringify({ model, profile, slots: payload }),
   });
   if (!res.ok) {
     throw new Error(`compose failed: ${res.status}`);
@@ -45,11 +51,15 @@ async function fetchCompose(model: string, payload: ComposePayload): Promise<Com
   return (await res.json()) as ComposeResult;
 }
 
-export function composeOptions(model: string | null, payload: ComposePayload) {
+export function composeOptions(
+  model: string | null,
+  payload: ComposePayload,
+  profile: OutputProfile,
+) {
   return queryOptions({
     // オブジェクトの queryKey は TanStack Query がキー順に依存しないハッシュで安定化する
-    queryKey: ["compose", model, payload],
-    queryFn: () => fetchCompose(model ?? "", payload),
+    queryKey: ["compose", model, profile, payload],
+    queryFn: () => fetchCompose(model ?? "", payload, profile),
     enabled: model !== null && Object.keys(payload).length > 0,
     // 打鍵・連続操作中に前回結果を保持してちらつきを防ぐ
     placeholderData: (prev: ComposeResult | undefined) => prev,

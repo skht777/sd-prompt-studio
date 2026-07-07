@@ -1,0 +1,3 @@
+# タグが75トークン境界を跨いで分断された(spec-product §3.4)
+rule: chunk-straddle
+severity: info

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// `slot_order` が必ず含むべきコンテンツ軸(spec-product §2.1 の subject〜style。
 /// other/negative/quality は `slot_order` の必須対象外)
-const REQUIRED_SLOT_AXES: [&str; 12] = [
+pub const REQUIRED_SLOT_AXES: [&str; 12] = [
     "subject",
     "character",
     "rating",
@@ -40,6 +40,8 @@ pub enum PresetError {
     DuplicateId(String),
     #[error("{file} の slot_order に軸がありません: {axis}")]
     MissingSlotAxis { file: String, axis: String },
+    #[error("{file} の slot_order に未知の軸があります: {axis}")]
+    UnknownSlotAxis { file: String, axis: String },
     #[error("プリセットが1つもありません: {0}")]
     Empty(String),
 }
@@ -110,6 +112,16 @@ impl PresetRegistry {
                     return Err(PresetError::MissingSlotAxis {
                         file,
                         axis: axis.to_string(),
+                    });
+                }
+            }
+            // slot_order は 12 コンテンツ軸 + quality のみ許容する
+            // (negative や other を書くと直列化対象に混入するため起動エラーにする)
+            for axis in &preset.slot_order {
+                if axis != "quality" && !REQUIRED_SLOT_AXES.contains(&axis.as_str()) {
+                    return Err(PresetError::UnknownSlotAxis {
+                        file,
+                        axis: axis.clone(),
                     });
                 }
             }
@@ -252,5 +264,16 @@ mod tests {
             seeds.rating,
             ["general", "sensitive", "questionable", "explicit"]
         );
+    }
+
+    #[test]
+    fn slot_orderに未知の軸があるプリセットはエラー() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = std::fs::read_to_string(seeds_models_dir().join("noobai-xl-vpred.yaml"))
+            .unwrap()
+            .replace("  - quality", "  - quality\n  - negative");
+        std::fs::write(dir.path().join("bad.yaml"), body).unwrap();
+        let err = PresetRegistry::load(dir.path()).unwrap_err();
+        assert!(matches!(err, PresetError::UnknownSlotAxis { axis, .. } if axis == "negative"));
     }
 }

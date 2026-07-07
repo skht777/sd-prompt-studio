@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { SLOT_AXES } from "../types/slots";
+import { SLOT_AXES, isSlotAxis } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
+import type { AutoFix, OutputProfile } from "../types/validate";
 
 interface SlotState {
   slots: Record<SlotAxis, SlotTag[]>;
@@ -12,6 +13,34 @@ interface SlotState {
   setModel: (id: string) => void;
   setWeight: (axis: SlotAxis, name: string, weight: number | undefined) => void;
   replaceSlot: (axis: SlotAxis, tags: SlotTag[]) => void;
+  profile: OutputProfile;
+  setProfile: (profile: OutputProfile) => void;
+  dismissed: string[];
+  dismissWarning: (key: string) => void;
+  setSlots: (incoming: Partial<Record<SlotAxis, SlotTag[]>>) => void;
+  applyFix: (fix: AutoFix) => void;
+  recipeId: number | null;
+  recipeName: string | null;
+  recipeMemo: string;
+  savedSnapshot: string | null;
+  markSaved: (id: number, name: string, memo: string) => void;
+}
+
+// dirty 判定用スナップショット(保存対象 = モデル+スロットのみ。profile 等の UI 状態は含めない)
+export function recipeSnapshot(modelId: string | null, slots: Record<SlotAxis, SlotTag[]>): string {
+  return JSON.stringify({ modelId, slots });
+}
+
+// 1.0 は「重みなし」と同義のため undefined に丸める(直列化の素通しと表示の一貫性)
+function normalizeWeight(weight: number | undefined): number | undefined {
+  return weight !== undefined && Math.abs(weight - 1) < 1e-9 ? undefined : weight;
+}
+
+function normalizeTags(tags: SlotTag[]): SlotTag[] {
+  return tags.map((t) => {
+    const w = normalizeWeight(t.weight);
+    return w === undefined ? { name: t.name } : { name: t.name, weight: w };
+  });
 }
 
 export function emptySlots(): Record<SlotAxis, SlotTag[]> {
@@ -55,7 +84,7 @@ export const useSlotStore = create<SlotState>((set) => ({
   // 1.0 は「重みなし」と同義のため undefined に丸める(直列化の素通しと表示の一貫性)
   setWeight: (axis, name, weight) =>
     set((s) => {
-      const w = weight !== undefined && Math.abs(weight - 1) < 1e-9 ? undefined : weight;
+      const w = normalizeWeight(weight);
       return {
         slots: {
           ...s.slots,
@@ -63,5 +92,58 @@ export const useSlotStore = create<SlotState>((set) => ({
         },
       };
     }),
-  replaceSlot: (axis, tags) => set((s) => ({ slots: { ...s.slots, [axis]: tags } })),
+  replaceSlot: (axis, tags) => set((s) => ({ slots: { ...s.slots, [axis]: normalizeTags(tags) } })),
+  profile: "a1111",
+  // profile 切替で warning の severity が変わり得るため、無視状態はリセットする
+  setProfile: (profile) => set({ profile, dismissed: [] }),
+  dismissed: [],
+  dismissWarning: (key) => set((s) => ({ dismissed: [...s.dismissed, key] })),
+  // decompose / レシピ読込の一括反映。未指定の軸は空へ戻す(全置換)
+  setSlots: (incoming) =>
+    set(() => {
+      const next = emptySlots();
+      for (const [axis, tags] of Object.entries(incoming)) {
+        if (isSlotAxis(axis) && tags !== undefined) {
+          next[axis] = normalizeTags(tags);
+        }
+      }
+      return { slots: next };
+    }),
+  // 警告のワンクリック修正(M2 設計 §6)。targets.tag はスロット上の表記と一致する契約
+  applyFix: (fix) =>
+    set((s) => {
+      const slots = { ...s.slots };
+      if (fix.action === "remove_tags") {
+        for (const t of fix.targets) {
+          if (isSlotAxis(t.axis)) {
+            slots[t.axis] = slots[t.axis].filter((tag) => tag.name !== t.tag);
+          }
+        }
+      } else {
+        const { axis, tag } = fix.target;
+        if (isSlotAxis(axis)) {
+          const w = normalizeWeight(fix.to.weight);
+          slots[axis] = slots[axis].map((t) =>
+            t.name === tag
+              ? w === undefined
+                ? { name: fix.to.name }
+                : { name: fix.to.name, weight: w }
+              : t,
+          );
+        }
+      }
+      return { slots };
+    }),
+  recipeId: null,
+  recipeName: null,
+  // 開いているレシピの memo(保存モーダルの初期値。上書き保存で memo を消さないための保持)
+  recipeMemo: "",
+  savedSnapshot: null,
+  markSaved: (id, name, memo) =>
+    set((s) => ({
+      recipeId: id,
+      recipeName: name,
+      recipeMemo: memo,
+      savedSnapshot: recipeSnapshot(s.modelId, s.slots),
+    })),
 }));

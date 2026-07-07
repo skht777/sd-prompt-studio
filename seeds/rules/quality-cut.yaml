@@ -1,0 +1,3 @@
+# 末尾品質タグが第2チャンク以降へ落ちた(spec-product §3.4)。切り捨て系では error に昇格
+rule: quality-cut
+severity: warning

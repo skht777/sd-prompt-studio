@@ -4,6 +4,8 @@ import { composeOptions, toComposePayload } from "../hooks/api/compose";
 import { modelPresetsOptions } from "../hooks/api/presets";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useSlotStore } from "../stores/slotStore";
+import { ImportModal } from "./ImportModal";
+import { WarningList } from "./WarningList";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -31,13 +33,15 @@ function copyLabel(state: CopyState) {
 export function PreviewPane() {
   const slots = useSlotStore((s) => s.slots);
   const modelId = useSlotStore((s) => s.modelId);
+  const profile = useSlotStore((s) => s.profile);
   const payload = useMemo(() => toComposePayload(slots), [slots]);
   const debouncedPayload = useDebouncedValue(payload, 300);
-  const compose = useQuery(composeOptions(modelId, debouncedPayload));
+  const compose = useQuery(composeOptions(modelId, debouncedPayload, profile));
   const presets = useQuery(modelPresetsOptions());
   const preset = presets.data?.find((p) => p.id === modelId);
   const [positiveCopy, setPositiveCopy] = useState<CopyState>("idle");
   const [negativeCopy, setNegativeCopy] = useState<CopyState>("idle");
+  const [importOpen, setImportOpen] = useState(false);
 
   // placeholderData は enabled: false でも直前の成功 data を残すため、
   // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)
@@ -51,6 +55,8 @@ export function PreviewPane() {
   // モデル切替時、placeholderData は新結果が届くまで旧モデルの結果を表示し続けるため、
   // isFetching/isPlaceholderData の間は「更新中」を示しコピーを封じる(古い結果のコピー事故を防ぐ)
   const isStale = !isEmpty && (compose.isPlaceholderData || compose.isFetching);
+  // isStale 中(旧結果表示中)は警告も古い可能性があるため出さない(M2a のコピー保護と同方針)
+  const warnings = isEmpty || isStale ? [] : (compose.data?.warnings ?? []);
 
   return (
     <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-s1 p-4">
@@ -59,7 +65,16 @@ export function PreviewPane() {
           トークンバジェット
           {isStale && <span className="ml-2 text-xs text-muted">更新中…</span>}
         </h2>
-        <span className="text-xs text-muted">チャンク {Math.max(chunkCount, 1)}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted">チャンク {Math.max(chunkCount, 1)}</span>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2"
+          >
+            インポート
+          </button>
+        </div>
       </div>
       <p
         className={`font-mono text-2xl ${total > 75 ? "text-error" : "text-fg"}`}
@@ -67,6 +82,7 @@ export function PreviewPane() {
       >
         {total} <span className="text-sm text-muted">/ 75</span>
       </p>
+      <WarningList warnings={warnings} />
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-bold text-muted">ポジティブ</h2>
         <button
@@ -132,6 +148,7 @@ export function PreviewPane() {
           </div>
         </div>
       )}
+      {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
     </aside>
   );
 }

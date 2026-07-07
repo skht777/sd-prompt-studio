@@ -1,0 +1,3 @@
+# カタログに存在しないタグ(spec-product §3.4)。静的シード・品質語彙は判定対象外(Rust側)
+rule: unknown-tag
+severity: warning

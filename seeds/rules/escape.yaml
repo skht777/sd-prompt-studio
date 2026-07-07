@@ -1,0 +1,4 @@
+# 未エスケープ括弧(spec-product §3.4)。compose は自動エスケープするため、
+# 検出面は decompose の入力テキスト(取り込み時に自動修正して notes で通知)
+rule: escape
+severity: warning

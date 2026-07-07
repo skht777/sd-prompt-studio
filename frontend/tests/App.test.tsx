@@ -65,7 +65,7 @@ function renderApp() {
 
 describe("App", () => {
   beforeEach(() => {
-    useSlotStore.setState({ slots: emptySlots(), modelId: null });
+    useSlotStore.setState({ slots: emptySlots(), modelId: null, profile: "a1111" });
   });
 
   it("アプリタイトルが表示される", () => {
@@ -100,5 +100,12 @@ describe("App", () => {
     await waitFor(() => expect(select).toHaveValue("illustrious-xl-v01"));
     fireEvent.change(select, { target: { value: "noobai-xl-vpred" } });
     expect(useSlotStore.getState().modelId).toBe("noobai-xl-vpred");
+  });
+
+  it("出力先セレクタでプロファイルを切り替えられる", async () => {
+    stubApi();
+    renderApp();
+    fireEvent.change(screen.getByLabelText("出力先"), { target: { value: "truncate" } });
+    expect(useSlotStore.getState().profile).toBe("truncate");
   });
 });

@@ -1,0 +1,5 @@
+# ネガティブの語数超過(spec-product §3.4)。プリセット分+ユーザー分の合計で判定
+rule: neg-overload
+severity: warning
+params:
+  max_tags: 30

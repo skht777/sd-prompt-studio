@@ -19,7 +19,8 @@ export default defineConfig({
   webServer: [
     {
       // ミニカタログを生成してから起動する(fixtures はビルド成果物なので gitignored)
-      command: `bash -c "python3 ../pipeline/build_catalog.py --mini --out ../e2e/fixtures/catalog-mini.sqlite && exec cargo run -- --port ${BACKEND_PORT} --catalog ../e2e/fixtures/catalog-mini.sqlite"`,
+      // user.sqlite は毎回削除してから専用パスで新規作成する(レシピ系 e2e の再現性確保)
+      command: `bash -c "python3 ../pipeline/build_catalog.py --mini --out ../e2e/fixtures/catalog-mini.sqlite && rm -f ../e2e/fixtures/user-e2e.sqlite ../e2e/fixtures/user-e2e.sqlite-wal ../e2e/fixtures/user-e2e.sqlite-shm && exec cargo run -- --port ${BACKEND_PORT} --catalog ../e2e/fixtures/catalog-mini.sqlite --user-db ../e2e/fixtures/user-e2e.sqlite"`,
       cwd: path.join(projectRoot, "backend"),
       port: BACKEND_PORT,
       reuseExistingServer: false,
