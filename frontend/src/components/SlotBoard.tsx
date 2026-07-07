@@ -1,17 +1,46 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { slotSeedsOptions } from "../hooks/api/presets";
 import { useSlotStore } from "../stores/slotStore";
-import { VISIBLE_SLOTS } from "../types/slots";
+import { EDITABLE_SLOTS } from "../types/slots";
+import type { SlotAxis } from "../types/slots";
+import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
 
-// スロットボード: M1c で到達可能な11スロットを固定表示(空でも表示。spec §4)
+// スロットボード: 13 編集軸 + 品質(読取専用) + negative(手動追加)の15セクション(M2 設計 §4)
 export function SlotBoard() {
   const slots = useSlotStore((s) => s.slots);
+  const addTag = useSlotStore((s) => s.addTag);
   const removeTag = useSlotStore((s) => s.removeTag);
+  const replaceSlot = useSlotStore((s) => s.replaceSlot);
   const moveUp = useSlotStore((s) => s.moveUp);
   const moveDown = useSlotStore((s) => s.moveDown);
+  const seeds = useQuery(slotSeedsOptions());
+
+  // シードチップのトグル。rating は単一選択(general と explicit の同居は矛盾するため)
+  const toggleSeed = (axis: SlotAxis, name: string) => {
+    if (slots[axis].some((t) => t.name === name)) {
+      removeTag(axis, name);
+    } else if (axis === "rating") {
+      replaceSlot(axis, [{ name }]);
+    } else {
+      addTag(axis, name);
+    }
+  };
+
+  const suggestionsFor = (axis: SlotAxis): string[] | undefined => {
+    if (axis === "subject") {
+      return seeds.data?.subject;
+    }
+    if (axis === "rating") {
+      return seeds.data?.rating;
+    }
+    return undefined;
+  };
 
   return (
     <div className="min-h-0 overflow-y-auto">
-      {VISIBLE_SLOTS.map((axis) => (
+      {EDITABLE_SLOTS.map((axis) => (
         <SlotSection
           key={axis}
           axis={axis}
@@ -19,8 +48,43 @@ export function SlotBoard() {
           onRemove={removeTag}
           onMoveUp={moveUp}
           onMoveDown={moveDown}
+          suggestions={suggestionsFor(axis)}
+          onSuggestion={toggleSeed}
         />
       ))}
+      <QualitySection />
+      <SlotSection
+        axis="negative"
+        tags={slots.negative}
+        onRemove={removeTag}
+        onMoveUp={moveUp}
+        onMoveDown={moveDown}
+      />
+      <NegativeInput onAdd={(name) => addTag("negative", name)} />
     </div>
+  );
+}
+
+interface NegativeInputProps {
+  onAdd: (name: string) => void;
+}
+
+// negative の手動追加(カタログ経由では negative に投入できないため自由入力を置く)
+function NegativeInput({ onAdd }: NegativeInputProps) {
+  const [value, setValue] = useState("");
+  return (
+    <input
+      type="text"
+      value={value}
+      placeholder="ネガティブタグを追加(Enter)"
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && value.trim() !== "") {
+          onAdd(value.trim());
+          setValue("");
+        }
+      }}
+      className="mx-4 my-2 w-[calc(100%-2rem)] rounded border border-line bg-s2 px-2 py-1 text-xs"
+    />
   );
 }
