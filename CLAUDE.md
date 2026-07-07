@@ -7,8 +7,9 @@ Danbooru タグベースのアニメ系画像生成モデル(Illustrious XL / No
 ## 現在の状態
 
 M1 完了(catalog pipeline / タグ検索 / 最小ビルダー)、M2a 完了(プリセット駆動文法エンジン:
-seeds/models 5プリセット・エイリアス正準化・重み・ネガ出力・モデルセレクタ)。
-M2b(検証エンジン・decompose・レシピ保存)はこれから。まず docs/ の仕様書を読むこと:
+seeds/models 5プリセット・エイリアス正準化・重み・ネガ出力・モデルセレクタ)、M2b 完了(検証エンジン
+11ルール・decompose・レシピ保存。UI でワンクリック修正/インポート/保存が一通り動く)。
+ドッグフーディング開始可能。次は M3。まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
 - `docs/spec-architecture.md` — 技術構成(Rust axum + React、pipeline、スキーマ、マイルストーン)
