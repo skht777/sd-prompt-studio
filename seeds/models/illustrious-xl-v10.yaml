@@ -1,0 +1,29 @@
+# モデルプリセット (spec-product §2.2)
+id: illustrious-xl-v10
+arch: illustrious
+name: "Illustrious XL v1.0"
+slot_order:
+  - subject
+  - character
+  - rating
+  - appearance
+  - expression
+  - attire
+  - activity
+  - nsfw_act
+  - framing
+  - location
+  - time_weather
+  - style
+  - quality
+quality_tags: "masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest"
+quality_position: tail
+negative_preset: "worst quality, comic, multiple views, bad quality, low quality, lowres, displeasing, very displeasing, bad anatomy, bad hands, scan artifacts, monochrome, greyscale, twitter username, jpeg artifacts, 2koma, 4koma, guro, extra digits, fewer digits, jaggy lines, unclear"
+year_tags: [newest, recent, mid, early, oldest]
+gen_params:
+  cfg: "4-6"
+  steps: "25-30"
+  sampler: "Euler a"
+  notes: "v1.0: 自然文ハイブリッド部分対応"
+emphasis_policy: conservative
+tag_format: danbooru

@@ -225,4 +225,21 @@ mod tests {
             PresetError::Empty(_)
         ));
     }
+
+    #[test]
+    fn 代表5プリセットが揃っている() {
+        let reg = PresetRegistry::load(&seeds_models_dir()).unwrap();
+        let ids: Vec<&str> = reg.all().iter().map(|p| p.id.as_str()).collect();
+        // ファイル名昇順 = UI の既定選択順
+        assert_eq!(
+            ids,
+            [
+                "illustrious-xl-v01",
+                "illustrious-xl-v10",
+                "noobai-xl-epred",
+                "noobai-xl-vpred",
+                "ntr-mix-recommend"
+            ]
+        );
+    }
 }
