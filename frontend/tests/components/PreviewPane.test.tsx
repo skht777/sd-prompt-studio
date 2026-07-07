@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PreviewPane } from "../../src/components/PreviewPane";
+import { toComposePayload } from "../../src/hooks/api/compose";
 import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
 
 const COMPOSE_RESULT = {
@@ -252,5 +253,36 @@ describe("PreviewPane", () => {
     useSlotStore.getState().addTag("expression", "smile");
     renderPane();
     expect(await screen.findByTestId("warning-list")).toHaveTextContent("矛盾する可能性");
+  });
+
+  it("isStale中は前回結果にwarningsがあっても警告リストを表示しない", async () => {
+    // compose が pending のまま戻らない状況(モデル切替直後など)を再現しつつ、
+    // 直前に warnings 付き結果がキャッシュされていても isStale 中は出さないことを確認する回帰テスト
+    stubApiPendingCompose();
+    useSlotStore.getState().addTag("expression", "smile");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const payload = toComposePayload(useSlotStore.getState().slots);
+    client.setQueryData(["compose", "noobai-xl-vpred", "a1111", payload], {
+      ...COMPOSE_RESULT,
+      warnings: [
+        {
+          rule: "conflict",
+          severity: "warning",
+          message: "「day」と「night」は矛盾する可能性があります",
+          targets: [
+            { axis: "time_weather", tag: "day" },
+            { axis: "time_weather", tag: "night" },
+          ],
+        },
+      ],
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <PreviewPane />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("更新中…")).toBeInTheDocument();
+    expect(screen.queryByTestId("warning-list")).toBeNull();
   });
 });

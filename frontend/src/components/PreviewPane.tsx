@@ -4,6 +4,7 @@ import { composeOptions, toComposePayload } from "../hooks/api/compose";
 import { modelPresetsOptions } from "../hooks/api/presets";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useSlotStore } from "../stores/slotStore";
+import { ImportModal } from "./ImportModal";
 import { WarningList } from "./WarningList";
 
 type CopyState = "idle" | "copied" | "failed";
@@ -40,6 +41,7 @@ export function PreviewPane() {
   const preset = presets.data?.find((p) => p.id === modelId);
   const [positiveCopy, setPositiveCopy] = useState<CopyState>("idle");
   const [negativeCopy, setNegativeCopy] = useState<CopyState>("idle");
+  const [importOpen, setImportOpen] = useState(false);
 
   // placeholderData は enabled: false でも直前の成功 data を残すため、
   // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)
@@ -63,7 +65,16 @@ export function PreviewPane() {
           トークンバジェット
           {isStale && <span className="ml-2 text-xs text-muted">更新中…</span>}
         </h2>
-        <span className="text-xs text-muted">チャンク {Math.max(chunkCount, 1)}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted">チャンク {Math.max(chunkCount, 1)}</span>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2"
+          >
+            インポート
+          </button>
+        </div>
       </div>
       <p
         className={`font-mono text-2xl ${total > 75 ? "text-error" : "text-fg"}`}
@@ -137,6 +148,7 @@ export function PreviewPane() {
           </div>
         </div>
       )}
+      {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
     </aside>
   );
 }
