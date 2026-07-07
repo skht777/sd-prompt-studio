@@ -1,0 +1,112 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RecipeListModal } from "../../src/components/RecipeListModal";
+import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
+
+const SUMMARIES = [
+  {
+    id: 1,
+    name: "学園もの",
+    model: "noobai-xl-vpred",
+    memo: "制服セット",
+    created_at: "2026-07-08T00:00:00Z",
+    updated_at: "2026-07-08T00:00:00Z",
+  },
+];
+
+const FULL_RECIPE = {
+  ...SUMMARIES[0],
+  slots: { expression: [{ name: "smile", weight: 0.8 }] },
+};
+
+function stubApi(onCall?: (url: string, init?: RequestInit) => void) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      onCall?.(url, init);
+      if (url === "/api/recipes/1" && (init?.method ?? "GET") === "GET") {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(FULL_RECIPE) });
+      }
+      if (url === "/api/recipes/1" && init?.method === "DELETE") {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(null) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
+    }),
+  );
+}
+
+function renderModal(onClose = () => {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <RecipeListModal onClose={onClose} />
+    </QueryClientProvider>,
+  );
+}
+
+describe("RecipeListModal", () => {
+  beforeEach(() => {
+    useSlotStore.setState({
+      slots: emptySlots(),
+      modelId: null,
+      recipeId: null,
+      recipeName: null,
+      recipeMemo: "",
+      savedSnapshot: null,
+    });
+  });
+
+  it("一覧を表示する", async () => {
+    stubApi();
+    renderModal();
+    expect(await screen.findByText("学園もの")).toBeInTheDocument();
+    expect(screen.getByText("制服セット")).toBeInTheDocument();
+  });
+
+  it("開くでモデルとスロットが読み込まれメタが記録される", async () => {
+    stubApi();
+    const onClose = vi.fn();
+    renderModal(onClose);
+    await screen.findByText("学園もの");
+
+    fireEvent.click(screen.getByRole("button", { name: "学園もの を開く" }));
+
+    await waitFor(() => {
+      expect(useSlotStore.getState().recipeId).toBe(1);
+    });
+    const s = useSlotStore.getState();
+    expect(s.modelId).toBe("noobai-xl-vpred");
+    expect(s.slots.expression).toEqual([{ name: "smile", weight: 0.8 }]);
+    expect(s.recipeName).toBe("学園もの");
+    expect(s.recipeMemo).toBe("制服セット");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("削除でDELETEが送られる", async () => {
+    const calls: [string, string][] = [];
+    stubApi((url, init) => calls.push([url, init?.method ?? "GET"]));
+    renderModal();
+    await screen.findByText("学園もの");
+
+    fireEvent.click(screen.getByRole("button", { name: "学園もの を削除" }));
+
+    await waitFor(() => {
+      expect(calls).toContainEqual(["/api/recipes/1", "DELETE"]);
+    });
+  });
+
+  it("複製でduplicate APIが呼ばれる", async () => {
+    const calls: [string, string][] = [];
+    stubApi((url, init) => calls.push([url, init?.method ?? "GET"]));
+    renderModal();
+    await screen.findByText("学園もの");
+
+    fireEvent.click(screen.getByRole("button", { name: "学園もの を複製" }));
+
+    await waitFor(() => {
+      expect(calls).toContainEqual(["/api/recipes/1/duplicate", "POST"]);
+    });
+  });
+});
