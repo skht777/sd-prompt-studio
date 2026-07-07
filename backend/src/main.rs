@@ -64,11 +64,23 @@ async fn main() -> anyhow::Result<()> {
             std::collections::HashMap::new()
         }
     };
+    // タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退(ルール側で発火抑止)
+    let vocabulary = match catalog.load_tag_vocabulary() {
+        Ok(v) => {
+            tracing::info!("タグ語彙 {} 件をロード", v.by_popularity.len());
+            v
+        }
+        Err(e) => {
+            tracing::warn!("タグ語彙をロードできません({e})。unknown-tag 検証は無効になります");
+            sd_prompt_studio_backend::services::catalog::TagVocabulary::default()
+        }
+    };
     let state = AppState {
         catalog,
         presets: Arc::new(presets),
         slot_seeds: Arc::new(slot_seeds),
         aliases: Arc::new(aliases),
+        vocabulary: Arc::new(vocabulary),
     };
     let app = sd_prompt_studio_backend::bootstrap::build_app(state);
 

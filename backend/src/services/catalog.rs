@@ -1,5 +1,6 @@
 //! catalog.sqlite への読み取り専用アクセス(検索・タグ詳細)
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
@@ -49,6 +50,15 @@ pub struct TagDetail {
 #[derive(Clone)]
 pub struct Catalog {
     path: PathBuf,
+}
+
+/// 起動時にロードする catalog の全タグ語彙(M2 設計 §6 unknown-tag 判定用)
+/// - `names`: 存在判定用。空 = catalog 縮退(unknown-tag ルールは発火させない)
+/// - `by_popularity`: `post_count` 降順。前方一致の近傍候補を先頭から拾うと人気順になる
+#[derive(Debug, Default)]
+pub struct TagVocabulary {
+    pub names: HashSet<String>,
+    pub by_popularity: Vec<String>,
 }
 
 impl Catalog {
@@ -160,13 +170,27 @@ impl Catalog {
 
     /// aliases 全対(antecedent → consequent)をロードする。
     /// 起動時に1回呼び、compose のエイリアス正準化に使う(M2 設計: 起動時ロード方式)
-    pub fn load_aliases(&self) -> Result<std::collections::HashMap<String, String>, CatalogError> {
+    pub fn load_aliases(&self) -> Result<HashMap<String, String>, CatalogError> {
         let conn = self.open()?;
         let mut stmt = conn.prepare("SELECT antecedent, consequent FROM aliases")?;
         let map = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<Result<_, _>>()?;
         Ok(map)
+    }
+
+    /// tags 全名を `post_count` 降順でロードする(起動時に1回)
+    pub fn load_tag_vocabulary(&self) -> Result<TagVocabulary, CatalogError> {
+        let conn = self.open()?;
+        let mut stmt = conn.prepare("SELECT name FROM tags ORDER BY post_count DESC, name")?;
+        let by_popularity: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let names = by_popularity.iter().cloned().collect();
+        Ok(TagVocabulary {
+            names,
+            by_popularity,
+        })
     }
 }
 
@@ -428,5 +452,15 @@ mod tests {
             map.get("seifuku").map(String::as_str),
             Some("school uniform")
         );
+    }
+
+    #[test]
+    fn タグ語彙をpost数降順でロードできる() {
+        let cat = build_test_catalog();
+        let vocab = Catalog::new(&cat.path).load_tag_vocabulary().unwrap();
+        assert!(vocab.names.contains("school uniform"));
+        assert_eq!(vocab.names.len(), vocab.by_popularity.len());
+        // post_count 降順: 1girl(4114588) が先頭
+        assert_eq!(vocab.by_popularity[0], "1girl");
     }
 }
