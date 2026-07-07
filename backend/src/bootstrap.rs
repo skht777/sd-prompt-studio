@@ -9,6 +9,7 @@ use crate::state::AppState;
 pub fn build_app(state: AppState) -> Router {
     let api = Router::new()
         .merge(crate::routers::health::router())
+        .merge(crate::routers::tags::router())
         .with_state(state);
 
     let mut app = Router::new().nest("/api", api);
