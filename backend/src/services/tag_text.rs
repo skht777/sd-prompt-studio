@@ -115,7 +115,14 @@ pub fn strip_weight_syntax(text: &str) -> String {
             '\\' => escaped = true,
             '(' | '[' => {}
             ')' | ']' => colon_buf = None,
-            ':' => colon_buf = Some(String::new()),
+            ':' => {
+                // 数値保留中に再度コロンが来た場合、保留分は重みでないと確定するため書き戻す
+                if let Some(buf) = colon_buf.take() {
+                    out.push(':');
+                    out.push_str(&buf);
+                }
+                colon_buf = Some(String::new());
+            }
             _ => {
                 if let Some(buf) = &mut colon_buf {
                     if c.is_ascii_digit() || c == '.' {
@@ -172,5 +179,13 @@ mod tests {
         // 括弧外・数値でないコロンはそのまま保存される
         assert_eq!(strip_weight_syntax("foo:1.2, bar"), "foo:1.2, bar");
         assert_eq!(strip_weight_syntax("(foo:bar)"), "foo:bar");
+    }
+
+    #[test]
+    fn 重みストリッパーはコロン数値の直後の再コロンでも先行部分を失わない() {
+        // "foo:1:bar" — 1つ目の ":1" は数値バッファに入るが、2つ目の ":" が来た時点で
+        // 数値でないコロン語と確定するため ":1" を書き戻してから続行する
+        assert_eq!(strip_weight_syntax("foo:1:bar"), "foo:1:bar");
+        assert_eq!(strip_weight_syntax("a:1.5:b, c"), "a:1.5:b, c");
     }
 }
