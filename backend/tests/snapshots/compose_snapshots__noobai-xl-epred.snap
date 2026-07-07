@@ -1,0 +1,86 @@
+---
+source: tests/compose_snapshots.rs
+expression: out
+---
+{
+  "prompt": "1girl, solo, hatsune miku \\(vocaloid\\), general, (smile:0.8), blush, school uniform, (from side:0.5), classroom, holding book, masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest",
+  "negative": "lowres, (worst quality, bad quality:1.2), bad anatomy, sketch, jpeg artifacts, signature, watermark, old, oldest, censored, bar_censor, chibi, simple background, extra fingers",
+  "tokens": {
+    "total": 44,
+    "per_tag": [
+      {
+        "tag": "1girl",
+        "count": 2
+      },
+      {
+        "tag": "solo",
+        "count": 2
+      },
+      {
+        "tag": "hatsune miku (vocaloid)",
+        "count": 8
+      },
+      {
+        "tag": "general",
+        "count": 1
+      },
+      {
+        "tag": "smile",
+        "count": 2
+      },
+      {
+        "tag": "blush",
+        "count": 2
+      },
+      {
+        "tag": "school uniform",
+        "count": 3
+      },
+      {
+        "tag": "from side",
+        "count": 3
+      },
+      {
+        "tag": "classroom",
+        "count": 2
+      },
+      {
+        "tag": "holding book",
+        "count": 3
+      },
+      {
+        "tag": "masterpiece",
+        "count": 2
+      },
+      {
+        "tag": "best quality",
+        "count": 3
+      },
+      {
+        "tag": "amazing quality",
+        "count": 3
+      },
+      {
+        "tag": "very aesthetic",
+        "count": 3
+      },
+      {
+        "tag": "absurdres",
+        "count": 3
+      },
+      {
+        "tag": "newest",
+        "count": 2
+      }
+    ],
+    "chunks": [
+      44
+    ]
+  },
+  "negative_tokens": {
+    "total": 40,
+    "chunks": [
+      40
+    ]
+  }
+}
