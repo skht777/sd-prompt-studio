@@ -242,4 +242,15 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn 静的シードをロードできる() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds/slots");
+        let seeds = SlotSeeds::load(&dir).unwrap();
+        assert!(seeds.subject.contains(&"1girl".to_string()));
+        assert_eq!(
+            seeds.rating,
+            ["general", "sensitive", "questionable", "explicit"]
+        );
+    }
 }

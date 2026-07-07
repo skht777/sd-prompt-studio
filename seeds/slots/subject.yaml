@@ -1,0 +1,14 @@
+# 主体スロットの静的シード(spec-product §2.1)。全語彙が catalog の tags に存在すること
+# (pipeline の validate_seeds が突合する)
+tags:
+  - 1girl
+  - 2girls
+  - 3girls
+  - multiple girls
+  - 1boy
+  - 2boys
+  - multiple boys
+  - 1other
+  - multiple others
+  - solo
+  - no humans
