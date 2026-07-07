@@ -61,6 +61,18 @@ jobs:
       - run: cd frontend && npx vitest run
       - run: cd frontend && npm run build
 
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - run: pip install -r pipeline/requirements.txt
+      - run: cd pipeline && python3 -m pytest tests/ -v
+      # ミニカタログが生成できることをスモーク確認
+      - run: cd pipeline && python3 build_catalog.py --mini --out /tmp/catalog-mini.sqlite
+
   e2e:
     needs: [lint-and-test-backend, test-frontend]
     runs-on: ubuntu-latest
