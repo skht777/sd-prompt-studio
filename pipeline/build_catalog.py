@@ -325,7 +325,11 @@ def build(
     cache_dir: Path,
     offline: bool,
 ) -> list[str]:
-    """カタログを一時ファイルに構築し、成功時のみ out へ置き換える。エラー一覧を返す。"""
+    """カタログを一時ファイルに構築し、成功時のみ out へ置き換える。エラー一覧を返す。
+
+    - 出力ディレクトリは構築前に作成する(初回実行対応)
+    - 検証エラー時・例外時とも .tmp を残さない(例外はそのまま伝播する)
+    """
     if mini:
         sources = {
             "danbooru": FIXTURES_DIR / "danbooru.csv",
@@ -338,9 +342,12 @@ def build(
         sources = fetch_sources.resolve_sources(cache_dir, offline)
         axis_csv = None
 
+    out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
     conn = sqlite3.connect(tmp)
+    errors: list[str] = []
+    ok = False
     try:
         init_db(conn)
         import_tags(conn, sources["danbooru"])
@@ -356,12 +363,13 @@ def build(
                 [(f"sha256_{key}", fetch_sources.sha256(path)) for key, path in sources.items()],
             )
             conn.commit()
+            ok = True
     finally:
         conn.close()
+        if not ok:
+            tmp.unlink(missing_ok=True)
     if errors:
-        tmp.unlink(missing_ok=True)
         return errors
-    out.parent.mkdir(parents=True, exist_ok=True)
     tmp.replace(out)
     return []
 

@@ -393,3 +393,48 @@ def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_pat
     rc = build_catalog.main(["--out", str(tmp_path / "c.sqlite")])
 
     assert rc == 1
+
+
+def test_出力ディレクトリが無くてもminiビルドが成功する(tmp_path):
+    out = tmp_path / "not_yet" / "created" / "catalog-mini.sqlite"
+
+    rc = build_catalog.main(["--mini", "--out", str(out)])
+
+    assert rc == 0
+    assert out.exists()
+
+
+def test_ビルド途中の例外でもtmpファイルが残らない(tmp_path, monkeypatch):
+    def boom(conn, path):
+        raise RuntimeError("取り込み失敗")
+
+    monkeypatch.setattr(build_catalog, "import_tags", boom)
+    out = tmp_path / "catalog.sqlite"
+
+    with pytest.raises(RuntimeError):
+        build_catalog.build(
+            out, mini=True, stats_db=None, cache_dir=tmp_path, offline=True
+        )
+
+    assert not out.with_suffix(".tmp").exists()
+    assert not out.exists()
+
+
+def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkeypatch):
+    fixtures = build_catalog.FIXTURES_DIR
+    monkeypatch.setattr(
+        build_catalog.fetch_sources,
+        "resolve_sources",
+        lambda cache_dir, offline: {
+            "danbooru": fixtures / "danbooru.csv",
+            "manual_jp": fixtures / "danbooru-jp.csv",
+            "machine_jp": fixtures / "danbooru-machine-jp.csv",
+        },
+    )
+    out = tmp_path / "catalog.sqlite"
+
+    rc = build_catalog.main(["--out", str(out)])
+
+    assert rc == 1
+    assert not out.with_suffix(".tmp").exists()
+    assert not out.exists()
