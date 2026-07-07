@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { SLOT_LABELS } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
+import { WeightPopover } from "./WeightPopover";
 
 interface SlotSectionProps {
   axis: SlotAxis;
@@ -21,6 +23,8 @@ export function SlotSection({
   suggestions,
   onSuggestion,
 }: SlotSectionProps) {
+  const [openWeight, setOpenWeight] = useState<string | null>(null);
+
   return (
     <section className="border-b border-line/50 px-4 py-2" data-testid={`slot-${axis}`}>
       <h3 className="mb-1.5 text-xs font-bold text-muted">{SLOT_LABELS[axis]}</h3>
@@ -51,9 +55,22 @@ export function SlotSection({
           {tags.map((tag, i) => (
             <li
               key={tag.name}
-              className="flex items-center gap-1 rounded-lg border border-line bg-s2 px-2 py-1 text-xs"
+              className="relative flex items-center gap-1 rounded-lg border border-line bg-s2 px-2 py-1 text-xs"
             >
-              <span className="font-mono">{tag.name}</span>
+              <button
+                type="button"
+                aria-label={`${tag.name} の重みを編集`}
+                onClick={() => setOpenWeight(openWeight === tag.name ? null : tag.name)}
+                className="cursor-pointer font-mono hover:text-accent"
+              >
+                {tag.name}
+                {tag.weight !== undefined && (
+                  <span className="text-accent">:{formatWeight(tag.weight)}</span>
+                )}
+              </button>
+              {openWeight === tag.name && (
+                <WeightPopover axis={axis} tag={tag} onClose={() => setOpenWeight(null)} />
+              )}
               <button
                 type="button"
                 aria-label={`${tag.name} を上へ`}
@@ -86,4 +103,9 @@ export function SlotSection({
       )}
     </section>
   );
+}
+
+// 表示用の重み整形(0.80 → 0.8、1.25 はそのまま)
+function formatWeight(w: number): string {
+  return w.toFixed(2).replace(/0$/u, "").replace(/\.$/u, "");
 }
