@@ -222,4 +222,26 @@ mod tests {
         let err = ExpressionSeeds::load(dir.path()).unwrap_err();
         assert!(matches!(err, PresetError::Io(_)));
     }
+
+    #[test]
+    fn グループidが重複するとエラー() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::copy(
+            expressions_seeds_dir().join("presets.yaml"),
+            dir.path().join("presets.yaml"),
+        )
+        .unwrap();
+        std::fs::copy(
+            expressions_seeds_dir().join("links.yaml"),
+            dir.path().join("links.yaml"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("parts.yaml"),
+            "groups:\n  - { id: eyes, label: a, tags: [smile] }\n  - { id: eyes, label: b, tags: [frown] }\n",
+        )
+        .unwrap();
+        let err = ExpressionSeeds::load(dir.path()).unwrap_err();
+        assert!(matches!(err, PresetError::DuplicateId(id) if id == "eyes"));
+    }
 }
