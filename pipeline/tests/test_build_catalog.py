@@ -342,6 +342,17 @@ def test_seeds検証はrulesの置換先タグを突合する(db_with_tags, tmp_
     assert any("no_such_replacement" in e for e in errors)
 
 
+def test_seeds検証はexpressionsのlinksのtriggerも突合する(db_with_tags, tmp_path):
+    # links.yaml の tags は _iter_declared_tags が拾うが trigger は別キーのため明示突合する
+    _write_seed(
+        tmp_path / "expressions",
+        "links.yaml",
+        "links:\n  - trigger: no_such_trigger_tag\n    tags: [smile]\n    reason: x\n",
+    )
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+    assert any("no_such_trigger_tag" in e for e in errors)
+
+
 def test_seeds検証はrulesの検出キーを突合しない(db_with_tags, tmp_path):
     # 検出キー(否定形)はカタログ非実在が前提のため突合対象外。置換先が実在すればエラーなし
     _write_seed(

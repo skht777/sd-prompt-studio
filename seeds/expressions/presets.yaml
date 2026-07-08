@@ -1,0 +1,31 @@
+# 表情プリセット(七情カタログ 22 パターン + 強度拡張 4。M3 設計 §1)
+# 出典: 知見メモの七情カタログ(Danbooru 正準補正版)。全タグ実カタログ突合済み(2026-07-08)。
+# 原典からの追加補正(カタログ非実在のため): covering own mouth→covering mouth /
+# averted eyes→looking away。emotion は 12 感情 + 無 の 13 値
+presets:
+  - { id: neutral,           emotion: 無, label: "無感情",         intensity: 2, tags: [expressionless] }
+  - { id: joy-light,         emotion: 喜, label: "ささやかな喜び", intensity: 1, tags: [light smile, happy, parted lips] }
+  - { id: joy,               emotion: 喜, label: "喜び",           intensity: 2, tags: [smile, happy, open mouth, sparkling eyes] }
+  - { id: anger-cute,        emotion: 怒, label: "可愛らしい怒り", intensity: 1, tags: [angry, furrowed brow, pout, puffy cheeks, ":t"] }
+  - { id: anger,             emotion: 怒, label: "怒り",           intensity: 2, tags: [angry] }
+  - { id: anger-burst,       emotion: 怒, label: "激発",           intensity: 3, tags: [angry, clenched teeth, anger vein, shouting] }
+  - { id: sorrow-holding,    emotion: 哀, label: "涙をこらえる",   intensity: 1, tags: [sad, tearing up, closed mouth, trembling] }
+  - { id: sorrow-crying,     emotion: 哀, label: "悲しんで泣く",   intensity: 2, tags: [sad, crying, tears, looking down] }
+  - { id: sorrow-wailing,    emotion: 哀, label: "号泣",           intensity: 3, tags: [streaming tears, sobbing, crying with eyes open] }
+  - { id: fun,               emotion: 楽, label: "楽しさ",         intensity: 2, tags: [laughing, grin, one eye closed] }
+  - { id: fun-beaming,       emotion: 楽, label: "満面の笑み",     intensity: 3, tags: [laughing, open mouth, half-closed eyes, "^_^"] }
+  - { id: love-budding,      emotion: 愛, label: "愛が始まる",     intensity: 1, tags: [blush, sparkling eyes, parted lips] }
+  - { id: love-falling,      emotion: 愛, label: "恋に落ちる",     intensity: 2, tags: [blush, light smile, half-closed eyes] }
+  - { id: love-peak,         emotion: 愛, label: "愛の極致",       intensity: 3, tags: [heart, heart-shaped pupils, full-face blush] }
+  - { id: dislike,           emotion: 悪, label: "嫌う",           intensity: 1, tags: [frown, narrowed eyes, scowl] }
+  - { id: hatred,            emotion: 悪, label: "憎悪",           intensity: 2, tags: [glaring, furrowed brow, clenched teeth, shaded face] }
+  - { id: lust,              emotion: 欲, label: "色欲",           intensity: 2, tags: [seductive smile, half-closed eyes, parted lips, heavy breathing] }
+  - { id: greed,             emotion: 欲, label: "物欲",           intensity: 2, tags: [smirk, narrowed eyes, sparkling eyes, drooling] }
+  - { id: anxiety,           emotion: 惧, label: "心配や不安",     intensity: 2, tags: [nervous, trembling, closed mouth, furrowed brow, sweatdrop] }
+  - { id: musing,            emotion: 思, label: "物思いにふける", intensity: 1, tags: [thinking, looking up, looking afar, hand on own chin] }
+  - { id: pondering,         emotion: 思, label: "深く考える",     intensity: 2, tags: [thinking, closed eyes, head tilt, crossed arms] }
+  - { id: terror,            emotion: 恐, label: "恐怖",           intensity: 2, tags: [scared, wide-eyed, turn pale, covering mouth, trembling] }
+  - { id: surprise,          emotion: 驚, label: "驚き",           intensity: 2, tags: [surprised, open mouth, raised eyebrows, leaning back] }
+  - { id: surprise-symbolic, emotion: 驚, label: "驚き(記号)",   intensity: 3, tags: [surprised, o_o] }
+  - { id: shy,               emotion: 恥, label: "恥ずかしさ",     intensity: 1, tags: [embarrassed, blush, looking away] }
+  - { id: shame,             emotion: 恥, label: "羞恥心",         intensity: 2, tags: [embarrassed, full-face blush, heavy breathing, wavy mouth] }

@@ -280,6 +280,14 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
             for tag in _iter_declared_tags(data):
                 if normalize_tag_name(tag) not in known:
                     errors.append(f"{sub}/{yf.name}: 存在しないタグ: {tag}")
+    # expressions/links.yaml の trigger は tags キーでないため明示的に突合する(M3 設計 §1)
+    links_yaml = seeds_dir / "expressions" / "links.yaml"
+    if links_yaml.exists():
+        data = yaml.safe_load(links_yaml.read_text(encoding="utf-8"))
+        for link in data.get("links") or []:
+            trigger = link.get("trigger", "")
+            if trigger and normalize_tag_name(trigger) not in known:
+                errors.append(f"expressions/links.yaml: 存在しないタグ: {trigger}")
     # slots/subject.yaml は Danbooru 語彙のため突合する。
     # rating はレーティング語(タグでなくメタデータ由来)でカタログ外のため対象外(M2 設計 §1)
     subject_yaml = seeds_dir / "slots" / "subject.yaml"
