@@ -123,13 +123,17 @@ export const useSlotStore = create<SlotState>((set) => ({
         const { axis, tag } = fix.target;
         if (isSlotAxis(axis)) {
           const w = normalizeWeight(fix.to.weight);
-          slots[axis] = slots[axis].map((t) =>
-            t.name === tag
-              ? w === undefined
-                ? { name: fix.to.name }
-                : { name: fix.to.name, weight: w }
-              : t,
-          );
+          // 置換先が同一軸に既存なら対象タグの削除のみ(同名チップの重複を防ぐ)
+          const exists = slots[axis].some((t) => t.name === fix.to.name && t.name !== tag);
+          slots[axis] = exists
+            ? slots[axis].filter((t) => t.name !== tag)
+            : slots[axis].map((t) =>
+                t.name === tag
+                  ? w === undefined
+                    ? { name: fix.to.name }
+                    : { name: fix.to.name, weight: w }
+                  : t,
+              );
         }
       }
       return { slots };
