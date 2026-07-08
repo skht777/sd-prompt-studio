@@ -24,6 +24,7 @@ interface SlotState {
   recipeMemo: string;
   savedSnapshot: string | null;
   markSaved: (id: number, name: string, memo: string) => void;
+  resetRecipeMeta: () => void;
 }
 
 // dirty 判定用スナップショット(保存対象 = モデル+スロットのみ。profile 等の UI 状態は含めない)
@@ -150,4 +151,8 @@ export const useSlotStore = create<SlotState>((set) => ({
       recipeMemo: memo,
       savedSnapshot: recipeSnapshot(s.modelId, s.slots),
     })),
+  // インポート取り込みは「別のプロンプトを取り込む」操作のため、開いていたレシピへの
+  // 上書き事故を防ぐ目的でレシピメタを新規扱いにリセットする
+  resetRecipeMeta: () =>
+    set({ recipeId: null, recipeName: null, recipeMemo: "", savedSnapshot: null }),
 }));

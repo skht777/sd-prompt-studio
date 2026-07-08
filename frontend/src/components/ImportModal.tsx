@@ -13,10 +13,13 @@ export function ImportModal({ onClose }: ImportModalProps) {
   const [text, setText] = useState("");
   const modelId = useSlotStore((s) => s.modelId);
   const setSlots = useSlotStore((s) => s.setSlots);
+  const resetRecipeMeta = useSlotStore((s) => s.resetRecipeMeta);
   const decompose = useMutation({
     mutationFn: () => fetchDecompose(modelId ?? "", text),
     onSuccess: (result) => {
       setSlots(result.slots as Partial<Record<SlotAxis, SlotTag[]>>);
+      // 別のプロンプトの取り込みなので、開いていたレシピへの上書き事故を防ぐため新規扱いにする
+      resetRecipeMeta();
     },
   });
 
