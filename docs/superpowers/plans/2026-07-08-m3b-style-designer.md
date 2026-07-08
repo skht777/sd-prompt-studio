@@ -16,7 +16,7 @@
 
 ## Global Constraints
 
-1. **辞書は実カタログ突合済みの確定値をバイト単位転記**(07_data_rules)。media.yaml は post 500 以上の実在タグのみ(M3a と同じ低頻度除外基準)。**year.yaml の 6 語(newest/recent/mid/early/oldest/very awa)はカタログ非実在の学習メタタグ** — validate_seeds の突合から除外し、unknown-tag の免除集合に追加する
+1. **辞書は実カタログ突合済みの確定値をバイト単位転記**(07_data_rules)。media.yaml は post 500 以上の実在タグのみ(M3a と同じ低頻度除外基準)で **validate_seeds の突合対象**。**突合除外と unknown-tag 免除は styles/year.yaml の 6 語(newest/recent/mid/early/oldest/very awa)のみ**(カタログ非実在の学習メタタグ)
 2. **LoRA はトークン計数に影響しない構造を保証**: `lora_suffix` は ComposeResponse(ルーター層)で付加し、`prompt`/`tokens` に混ぜない。M1c/M2a のトークン計数意味論(per_tag=prefix 差分、sum=total)は不変
 3. **per_tag への `axis` 追加はフィールド追加のみ**(tag/count の値・順序は不変)。insta スナップショット(compose 5+validate 1)は**差分が axis 追加のみであることを目視確認して**受理する
 4. **user.sqlite マイグレーション**: `meta.schema_version` を読んで v1→v2 を適用。**既存 v1 DB のデータ(recipes)は保持**(テストで実証)。ALTER TABLE はバージョンガード下でのみ実行(非冪等のため)
@@ -62,7 +62,7 @@ M3a 送り。validate.rs は非テスト実効 477 行で、Task 7 の lora-over
 
 **Files:**
 - Create: `backend/src/services/validate_checks.rs`
-- Modify: `backend/src/services/validate.rs` / `backend/src/services/mod.rs`(`pub mod validate_checks;` は不要 — validate.rs 内の `mod` 参照とする。下記参照)
+- Modify: `backend/src/services/validate.rs` / `backend/src/services/mod.rs`(`pub(crate) mod validate_checks;` を追加)
 - Modify: `backend/src/services/expressions.rs`(groups id 重複テスト 1 件)
 
 - [ ] **Step 1: check 群を validate_checks.rs へ移設(refactor コミット)**
@@ -347,6 +347,7 @@ impl StyleSeeds {
 - [ ] **Step 4: 配線 + API + unknown-tag 免除(RED→GREEN)**
 
 - state.rs: `pub styles: Arc<StyleSeeds>,`。main.rs: presets と同じ起動エラー方針で `StyleSeeds::load(&cli.seeds.join("styles"))`。test_support: `expect("test style seeds")`
+- **`backend/tests/validate_snapshots.rs` の `ValidateContext { … }` はリテラル構築のため、`styles` フィールド追加を同時に反映**(実 seeds の StyleSeeds をロードして渡す。忘れるとビルドが通らない)
 - routers/presets.rs: `GET /api/seeds/styles` → `Json(state.styles.as_ref().clone())`。テスト: media 16 件・year に very awa・bands.strong 500
 - ValidateContext に `pub styles: &'a StyleSeeds,` を追加し、unknown-tag の exempt へ `.chain(&ctx.styles.year)` を追加(**check_unknown_tag の変更 — validate_checks.rs 側**)。routers/compose.rs の ValidateContext 構築に `styles: &state.styles`。validate.rs テストの `vctx` ヘルパにも static STYLES(実 seeds ロード)を追加
 - unknown-tag テスト追加: `#[case::負例_year_tagsシードは除外("very awa", false)]`
@@ -398,8 +399,6 @@ mod tests {
         let db = UserDb::init(dir.path().join("user.sqlite")).unwrap();
         let conn = db.open().unwrap();
         assert_eq!(version(&conn), "2");
-        conn.execute("SELECT id, name, trigger_words FROM loras LIMIT 0", [])
-            .unwrap_err(); // SELECT は execute でなく query — 存在確認は下で行う
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM loras", [], |r| r.get(0))
             .unwrap();
@@ -449,6 +448,59 @@ mod tests {
     }
 
     #[test]
+    fn 移行が途中失敗しても中間状態を残さない() {
+        // v1 のふりをした DB に「別スキーマの loras」を仕込むと MIGRATE_V2 の
+        // CREATE TABLE が失敗する — トランザクションにより version は '1' のまま・
+        // recipes 無傷・ALTER 未適用であること(原子性の検証)
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE recipes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                   model TEXT NOT NULL, memo TEXT NOT NULL DEFAULT '', slots_json TEXT NOT NULL,
+                   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta(key, value) VALUES ('schema_version', '1');
+                 INSERT INTO recipes(name, model, slots_json, created_at, updated_at)
+                   VALUES ('無傷であること', 'm', '{}', 't', 't');
+                 CREATE TABLE loras (dummy TEXT);",
+            )
+            .unwrap();
+        }
+        assert!(UserDb::init(&path).is_err());
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(version(&conn), "1");
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM recipes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        // ALTER 未適用(loras_json 列が無い)
+        assert!(
+            conn.query_row("SELECT loras_json FROM recipes", [], |r| r.get::<_, String>(0))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn 未知のschema_versionはエラーになる() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta(key, value) VALUES ('schema_version', '9');",
+            )
+            .unwrap();
+        }
+        assert!(matches!(
+            UserDb::init(&path).unwrap_err(),
+            UserDbError::UnsupportedVersion(v) if v == "9"
+        ));
+    }
+
+    #[test]
     fn initは再実行しても冪等でデータを保持する() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("user.sqlite");
@@ -472,8 +524,11 @@ INSERT INTO meta(key, value) VALUES ('schema_version', '1')
 ";
 
 /// v1 → v2(M3b: LoRA 登録 + レシピへの loras_json 追加)。
-/// ALTER TABLE は非冪等のため、schema_version のガード下でのみ実行する
+/// ALTER TABLE は非冪等のため schema_version のガード下でのみ実行し、
+/// **BEGIN IMMEDIATE〜COMMIT で原子適用**する(途中失敗で「loras はあるが version=1」の
+/// 中間状態が残ると次回 init の CREATE TABLE が失敗して起動不能になるため)
 const MIGRATE_V2: &str = "\
+BEGIN IMMEDIATE;
 CREATE TABLE loras (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -486,10 +541,14 @@ CREATE TABLE loras (
 );
 ALTER TABLE recipes ADD COLUMN loras_json TEXT NOT NULL DEFAULT '[]';
 UPDATE meta SET value = '2' WHERE key = 'schema_version';
+COMMIT;
 ";
 ```
 
-`init()` は `SCHEMA_V1` 適用後に version を読み、`"1"` なら `MIGRATE_V2` を適用する:
+`UserDbError` に新バリアント
+`#[error("未対応の schema_version: {0}(新しいアプリで作成された DB の可能性)")] UnsupportedVersion(String)`
+を追加する。`init()` は `SCHEMA_V1` 適用後に version を読み、`"1"` なら `MIGRATE_V2` を適用、
+`"2"` 以外の未知値は `UnsupportedVersion` で失敗させる:
 
 ```rust
         let conn = db.open()?;
@@ -500,6 +559,9 @@ UPDATE meta SET value = '2' WHERE key = 'schema_version';
             .map_err(UserDbError::Schema)?;
         if version == "1" {
             conn.execute_batch(MIGRATE_V2).map_err(UserDbError::Schema)?;
+        } else if version != "2" {
+            // 未知の schema_version(将来版・破損値)を成功扱いすると後続 CRUD が壊れる
+            return Err(UserDbError::UnsupportedVersion(version));
         }
         Ok(db)
 ```
@@ -523,6 +585,8 @@ pub enum LoraError {
     NotFound(i64),
     #[error("LoRA 名が空です")]
     EmptyName,
+    #[error("LoRA 名に使用できない文字があります(: < >): {0}")]
+    InvalidName(String),
     #[error(transparent)]
     Db(#[from] rusqlite::Error),
     #[error(transparent)]
@@ -635,11 +699,15 @@ fn validate_input(input: &LoraInput) -> Result<(), LoraError> {
     if input.name.trim().is_empty() {
         return Err(LoraError::EmptyName);
     }
+    // <lora:name:mw:cw> 構文を壊す文字を登録段階で弾く(compose 側は登録経由が正規経路)
+    if input.name.contains([':', '<', '>']) {
+        return Err(LoraError::InvalidName(input.name.clone()));
+    }
     Ok(())
 }
 ```
 
-テスト(recipes.rs のテストと同型): 登録して取得 / 一覧順 / 更新 / 削除→NotFound / 空名前。
+テスト(recipes.rs のテストと同型): 登録して取得 / 一覧順 / 更新 / 削除→NotFound / 空名前 / **禁止文字入り名前→InvalidName**。ルーターでは EmptyName/InvalidName とも 400 invalid-lora。
 `services/mod.rs` に `pub mod loras;`。
 
 - [ ] **Step 3: 確認とコミット**
@@ -683,7 +751,7 @@ pub struct LoraIn {
 - `Recipe` に `pub loras: serde_json::Value,`
 - create/update: `let loras_json = serde_json::to_string(&input.loras)?;` を slots_json と同様に INSERT/UPDATE(列リストに loras_json 追加)
 - get: SELECT に loras_json を加え `serde_json::from_str` で復元
-- duplicate: SELECT 列リストに loras_json を追加(コピーされる)
+- duplicate: **INSERT 側と SELECT 側の両方の列リスト**に loras_json を追加(片方だけだと列数不一致エラー/コピー漏れ)
 - テスト追加: loras 付き保存→取得で復元 / 省略時は `[]` / duplicate で引き継ぎ
 
 routers/recipes.rs のテストに 1 件: loras 付き POST → GET のレスポンス `json["loras"][0]["name"]` 一致。
@@ -850,7 +918,10 @@ pub(crate) fn check_lora_overload(ctx: &ValidateContext<'_>, out: &mut Vec<Warni
 ```
 
 - rstest: 正例(0.8+0.8=1.6)/ 負例(0.7+0.8=1.5 ちょうど)/ 負例(loras 空)。vctx ヘルパに loras: &[] 既定+ケース用に構築
+- **validate_snapshots.rs の ValidateContext リテラルにも `loras: &[]` を追加**(Task 3 の styles と同様の波及)
 - routers/compose.rs: リクエストに `#[serde(default)] loras: Vec<LoraIn>`、ComposeResponse に `lora_suffix`(`compose::lora_suffix(&req.loras)`)、ValidateContext に `loras: &req.loras`。HTTP テスト: loras 付きで lora_suffix が返る+1.6 合計で lora-overload が warnings に載る+loras 省略で lora_suffix==""
+- **routers/presets.rs の `GET /api/seeds/styles` に guards を同梱**(expressions と同じ単一ソースパターン。フロントの合計/上限表示用 — ハードコード禁止の決着):
+  レスポンスを `{media, year, bands, guards: {lora_max_total: state.rules.lora_overload.max_total}}` へ拡張(serde_json::json!)。テスト期待値に guards 追加
 
 - [ ] **Step 5: 確認とコミット**
 
@@ -868,11 +939,11 @@ git commit -m "feat(compose): loras入力とlora_suffix・lora-overload警告 [M
 
 **Files:**
 - Create: `frontend/src/types/loras.ts` / `frontend/src/types/styles.ts` / `frontend/src/hooks/api/styles.ts` / `frontend/src/hooks/api/loras.ts`
-- Modify: `frontend/src/stores/slotStore.ts` / `frontend/src/hooks/api/compose.ts` / `frontend/src/components/{PreviewPane,RecipeControls,RecipeListModal,ImportModal}.tsx`(呼び出し追随のみ)+ 対応テスト
+- Modify: `frontend/src/stores/slotStore.ts` / `frontend/src/hooks/api/compose.ts` / **`frontend/src/types/recipes.ts`(`Recipe.loras?: LoraRef[]` / `RecipeInput.loras: LoraRef[]` を追加 — 忘れると typecheck 失敗)** / `frontend/src/components/{PreviewPane,RecipeControls,RecipeListModal,ImportModal}.tsx`(呼び出し追随のみ)+ 対応テスト
 
 **Interfaces:**
 - `types/loras.ts`: `LoraRef { name: string; model_weight: number; clip_weight: number }` / `Lora extends LoraRef { id: number; trigger_words: string; memo: string; created_at: string; updated_at: string }` / `LoraInput { name; trigger_words; model_weight; clip_weight; memo }`
-- `types/styles.ts`: `StyleSeeds { media: string[]; year: string[]; bands: { strong: number; moderate: number } }`
+- `types/styles.ts`: `StyleSeeds { media: string[]; year: string[]; bands: { strong: number; moderate: number }; guards: { lora_max_total: number } }`(guards は Task 7 で API に追加 — Task 8 のテストスタブは guards 込みで書く)
 - `hooks/api/styles.ts`: `styleSeedsOptions()`(staleTime Infinity、expressions.ts と同型)
 - `hooks/api/loras.ts`: `lorasListOptions()`(queryKey `["loras"]`)/ `createLora(input)` / `updateLora(id, input)` / `deleteLora(id)`(recipes.ts と同型)
 - slotStore: `loras: LoraRef[]` / `setLoras(loras: LoraRef[])`。**recipeSnapshot(modelId, slots, loras)** に拡張(dirty 判定へ loras を含める)。`resetRecipeMeta` はメタのみ(loras は content — ImportModal 側で `setLoras([])`)
@@ -901,16 +972,19 @@ export function recipeSnapshot(
 }
 ```
 
-テスト: setLoras 反映 / markSaved 後に setLoras で dirty になる(snapshot 不一致)/ beforeEach に `loras: []` 追加。
+テスト: setLoras 反映 / markSaved 後に setLoras で dirty になる(snapshot 不一致)/ **store を setState する全テストファイル(slotStore/RecipeControls/RecipeListModal/PreviewPane/StyleDesigner)の beforeEach に `loras: []` を追加**(状態リーク防止)。
 
 - [ ] **Step 3: compose hook v2.2 + PreviewPane 呼び出し追随**
 
-fetchCompose body に loras、composeOptions 第 4 引数、queryKey `["compose", model, profile, payload, loras]`。PreviewPane: `const loras = useSlotStore((s) => s.loras);` + `composeOptions(modelId, debouncedPayload, profile, loras)`(**UI 表示は Task 9**)。既存テスト(compose.test.ts / PreviewPane.test.tsx の COMPOSE_RESULT)に `lora_suffix: ""` と per_tag の `axis` を追随。
+fetchCompose body に loras、composeOptions 第 4 引数、queryKey `["compose", model, profile, payload, loras]`。
+**LoRA のみ(スロット空)でも compose を呼ぶ**(§7 別レーン契約 — lora_suffix と lora-overload を出すため):
+`enabled: model !== null && (Object.keys(payload).length > 0 || loras.length > 0)`。
+PreviewPane: `const loras = useSlotStore((s) => s.loras);` + `composeOptions(modelId, debouncedPayload, profile, loras)`(**UI 表示は Task 9**)。既存テスト(compose.test.ts / PreviewPane.test.tsx の COMPOSE_RESULT)に `lora_suffix: ""` と per_tag の `axis` を追随。テスト追加: loras のみで enabled になる。
 
 - [ ] **Step 4: レシピ・インポート追随(RED→GREEN)**
 
-- RecipeControls: 保存 input に `loras: useSlotStore の loras`、isDirty は新 snapshot
-- RecipeListModal 開く: `setLoras((recipe.loras ?? []) as LoraRef[])`(古いレシピは loras 欠落あり得るため ?? [])
+- RecipeControls: 保存 input に `loras: useSlotStore の loras`、isDirty は新 snapshot。**`hasContent` も `|| loras.length > 0` に拡張**(LoRA のみの新規ボードが未保存表示になるように)
+- RecipeListModal 開く: `setLoras((recipe.loras ?? []) as LoraRef[])` を **markSaved より前**に呼ぶ(markSaved は現ストア状態から snapshot を作るため、後だと開いた瞬間 dirty になる)。順序: setModel → setSlots → setLoras → markSaved。古いレシピは loras 欠落あり得るため ?? []
 - ImportModal onSuccess: `setLoras([])` を追加(取り込み = 新規扱いの一部)
 - テスト: 保存 body に loras / 開くで loras 復元 / 取り込みで loras クリア
 
@@ -989,8 +1063,10 @@ export function BudgetBar({ perTag, total }: BudgetBarProps) {
 
 - [ ] **Step 2: PreviewPane 統合(RED→GREEN)**
 
+- **isEmpty の判定を loras 込みに変更**: `const isEmpty = Object.keys(debouncedPayload).length === 0 && loras.length === 0;`(LoRA のみでもプレビューが生きる — §7 別レーン契約)
 - `const perTag = isEmpty ? [] : (compose.data?.tokens.per_tag ?? []);` と
   `const loraSuffix = isEmpty ? "" : (compose.data?.lora_suffix ?? "");` を追加
+- LoRA 込みコピーは `[prompt, loraSuffix].filter(Boolean).join(" ")`(prompt 空の LoRA-only でも余計な空白を作らない)
 - `token-total` の `<p>` の直後に `<BudgetBar perTag={perTag} total={total} />`
 - ネガティブ節の後(推奨パラメータの前)に LoRA 行(loraSuffix !== "" のときのみ):
 
@@ -1002,8 +1078,8 @@ export function BudgetBar({ perTag, total }: BudgetBarProps) {
             <button
               type="button"
               aria-label="LoRA 込みでコピー"
-              onClick={() => copy(`${prompt} ${loraSuffix}`, setPositiveCopy)}
-              disabled={prompt === "" || isStale}
+              onClick={() => copy([prompt, loraSuffix].filter(Boolean).join(" "), setPositiveCopy)}
+              disabled={isStale}
               className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2 disabled:cursor-default disabled:opacity-30"
             >
               LoRA 込みでコピー
@@ -1043,10 +1119,12 @@ git commit -m "feat(builder): バジェットバーとLoRAサフィックス表�
 - **アーティスト検索**: 既存の tags 検索 queryOptions(`hooks/api/tags.ts` — TagCatalog が使用しているもの。実装時に export 名を確認して使う)を `axis: "artist"` で呼ぶ。検索行: name / post_count / バッジ / 「+ ブレンドへ」(既定 weight 0.7、既存行はボタン disabled)
 - **バッジ**: `post_count >= bands.strong → "◎ 画風把握済み"` / `>= bands.moderate → "○ 機能する"` / それ未満 → `"△ LoRA 推奨"`(閾値は seeds 由来 — ハードコードしない)
 - **ブレンド行**: スライダー 0.1〜1.5(step 0.05)+ 数値表示 + 削除。year/media はトグルチップ(複数選択)
-- **LoRA ペイン**: `lorasListOptions()` の登録済み一覧(行: name / mw:cw / 「追加」— draft.loras へ。既に選択済みは disabled)。選択済み行: model/clip の number input(0〜2, step 0.05)+ 削除。**合計表示 `Σmw / 1.5`**(超過時 text-warn。上限値はフロントに持たせず表示は素の合計のみ、超過判定は compose の lora-overload 警告に任せる — 表示は `合計 {sum}`)。登録フォーム(name/trigger_words/model_weight/clip_weight)→ `createLora` → `["loras"]` invalidate。登録済み行に「トリガーを投入」(trigger_words をカンマ分解し **character 軸へ addTag** — キャラ系トリガーは先頭付近という配置規則を slot_order で満たすため。空なら非表示)
+- **LoRA ペイン**: `lorasListOptions()` の登録済み一覧(行: name / mw:cw / 「追加」— draft.loras へ。既に選択済みは disabled)。選択済み行: model/clip の number input(0〜2, step 0.05)+ 削除。**合計表示 `Σmw / {guards.lora_max_total}`**(styles API の guards 由来 — ハードコードしない。超過時 text-warn)。登録フォーム(name/trigger_words/model_weight/clip_weight — weight 既定値 0.7/0.4)→ `createLora` → `["loras"]` invalidate。登録済み行に「トリガーを投入」(trigger_words をカンマ分解し **character 軸へ addTag** — キャラ系トリガーは先頭付近という配置規則を slot_order で満たすため。空なら非表示)
 - **適用**: `replaceSlot("style", [...blend.map(b => ({name: b.name, weight: b.weight})), ...years.map(name => ({name})), ...media.map(name => ({name})), ...extras])` + `setLoras(draft.loras)` + onClose
 - ローディング/エラー時も閉じ手段常設(ExpressionDesigner と同形)
 - サブコンポーネント(同一ファイル内 private): `ArtistSearchPane` / `StyleChips`(year・media 共用)/ `BlendList` / `LoraPane`
+
+- [ ] **Step 0: hooks/api/tags.ts を読み、検索 queryOptions の実 export 名・引数を確定してから着手する**(TagCatalog の呼び出しが実例)
 
 - [ ] **Step 1: テストを書く(RED)** — ケース:
 
@@ -1156,7 +1234,7 @@ curl -s localhost:8090/api/compose -X POST -H 'content-type: application/json' \
 
 - [ ] **Step 4: docs 更新(2 コミット)**
 
-1. `docs/spec-architecture.md` §2: `GET /api/artists/search` の行を「実装は `/api/tags/search?axis=artist` で代替(M3b 決定)」へ更新。あわせて suggest/expressions の API スケッチに `GET /api/seeds/styles` / `/api/loras` を追記
+1. `docs/spec-architecture.md` §2: `GET /api/artists/search` の行を「実装は `/api/tags/search?axis=artist` で代替(M3b 決定)」へ更新。**`GET /api/presets/expressions` の残存記述を実装どおり `/api/seeds/expressions` へ是正**。あわせて API スケッチに `GET /api/seeds/styles` / `/api/loras` を追記
    → `git commit -m "docs: M3bのAPI実装をspec-architectureへ追随 [M3b]"`
 2. CLAUDE.md「現在の状態」: **M3 完了**(表情/画風デザイナー・LoRA 最小形・バジェットバー)、次は M4(着手前にドッグフーディングの優先度見直しチェックポイント)
    → `git commit -m "docs: M3完了を反映(画風デザイナー/LoRA/バジェットバー) [M3b]"`
