@@ -1,0 +1,9 @@
+# 開目系 + 開口系の同時指定は最も破綻しやすい組み合わせ(M3 設計 §2)。
+# genki 表現で意図的に使う余地を残すため info 止まり
+rule: expression-incoherent
+severity: info
+params:
+  pairs:
+    - [wide-eyed, open mouth]
+    - [wide-eyed, ":d"]
+    - [wide-eyed, laughing]

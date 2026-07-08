@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// `RuleSet` が要求する全ファイル(欠落は起動エラー)
-pub const RULE_FILES: [&str; 11] = [
+pub const RULE_FILES: [&str; 13] = [
     "token-overflow.yaml",
     "quality-cut.yaml",
     "chunk-straddle.yaml",
@@ -24,6 +24,8 @@ pub const RULE_FILES: [&str; 11] = [
     "overweight.yaml",
     "quality-position.yaml",
     "escape.yaml",
+    "expression-overload.yaml",
+    "expression-incoherent.yaml",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -95,7 +97,7 @@ pub struct QualityPositionRule {
     pub vocab: Vec<String>,
 }
 
-/// 全 11 ルールの設定(起動時ロード済み)
+/// 全 13 ルールの設定(起動時ロード済み)
 #[derive(Debug, Clone)]
 pub struct RuleSet {
     pub token_overflow: RuleMeta,
@@ -109,6 +111,8 @@ pub struct RuleSet {
     pub neg_overload: TagCountRule,
     pub overweight: OverweightRule,
     pub quality_position: QualityPositionRule,
+    pub expression_overload: TagCountRule,
+    pub expression_incoherent: ConflictRule,
 }
 
 /// YAML の共通枠 {rule, severity, params}
@@ -198,6 +202,10 @@ impl RuleSet {
         let (ow_sev, ow): (_, OverweightParams) = load_rule(rules_dir, "overweight.yaml")?;
         let (qp_sev, qp): (_, QualityPositionParams) =
             load_rule(rules_dir, "quality-position.yaml")?;
+        let (expr_overload_sev, expr_overload): (_, TagCountParams) =
+            load_rule(rules_dir, "expression-overload.yaml")?;
+        let (expr_incoherent_sev, expr_incoherent): (_, ConflictParams) =
+            load_rule(rules_dir, "expression-incoherent.yaml")?;
         Ok(Self {
             token_overflow: RuleMeta {
                 severity: token_overflow,
@@ -245,6 +253,18 @@ impl RuleSet {
                 severity: qp_sev,
                 vocab: qp.vocab.iter().map(|v| norm(v)).collect(),
             },
+            expression_overload: TagCountRule {
+                severity: expr_overload_sev,
+                max_tags: expr_overload.max_tags,
+            },
+            expression_incoherent: ConflictRule {
+                severity: expr_incoherent_sev,
+                pairs: expr_incoherent
+                    .pairs
+                    .into_iter()
+                    .map(|(a, b)| (norm(&a), norm(&b)))
+                    .collect(),
+            },
         })
     }
 }
@@ -261,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn 実seedsの11ルールをロードできる() {
+    fn 実seedsの13ルールをロードできる() {
         let rules = RuleSet::load(&rules_dir()).unwrap();
         assert_eq!(rules.dialect_mix.severity, Severity::Error);
         assert!(rules.dialect_mix.markers.contains(&"score 9".to_string()));
@@ -286,6 +306,14 @@ mod tests {
         );
         assert_eq!(rules.token_overflow.severity, Severity::Warning);
         assert_eq!(rules.chunk_straddle.severity, Severity::Info);
+        assert_eq!(rules.expression_overload.max_tags, 5);
+        assert_eq!(rules.expression_incoherent.severity, Severity::Info);
+        assert!(
+            rules
+                .expression_incoherent
+                .pairs
+                .contains(&("wide-eyed".to_string(), ":d".to_string()))
+        );
     }
 
     #[test]

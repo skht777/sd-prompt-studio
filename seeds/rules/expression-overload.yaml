@@ -1,0 +1,5 @@
+# 表情タグの過積載は平均化して逆効果(知見: 各行 3〜5 タグ上限。M3 設計 §2)
+rule: expression-overload
+severity: warning
+params:
+  max_tags: 5
