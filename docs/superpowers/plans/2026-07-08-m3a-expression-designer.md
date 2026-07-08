@@ -22,14 +22,14 @@
 4. Warning 契約は M2b と同一(`targets.tag` は source 表記、severity は YAML、fix 3 アクション)
 5. clippy pedantic -D warnings・ソース `#[allow]` 禁止・unwrap はテストのみ・テスト名日本語・1 論理変更 1 コミット(Conventional Commits、scope 例: `feat(designer)` `feat(validate)` `fix(builder)`)
 6. 記号タグの YAML 表記: `":d"` `":t"` `":o"` `":3"` `"^_^"` `"^^^"` `"0_0"` `"=_="` `"@_@"` はクオート必須(`o_o` `x_x` は不要)
-7. e2e は専用ポート 8801/5874。既存 8 本(7+M2b)を回帰させない
+7. e2e は専用ポート 8801/5874。**既存は 7 本**(smoke 2 / catalog-search 2 / builder-flow / preset-switch / recipe-decompose)を回帰させない
 8. 知見メモのファイル名・外部資産の実パスをコミット対象に書かない(出典表記は「知見メモ」で止める)
 
 ## File Structure
 
 ```
 seeds/expressions/presets.yaml            新規: 26 プリセット — Task 3
-seeds/expressions/parts.yaml              新規: AU 基準 7 グループ — Task 3
+seeds/expressions/parts.yaml              新規: AU 基準 8 グループ(口は口角/開閉に分割)— Task 3
 seeds/expressions/links.yaml              新規: 連動 9 エントリ — Task 3
 seeds/rules/expression-overload.yaml      新規 — Task 4
 seeds/rules/expression-incoherent.yaml    新規 — Task 4
@@ -193,10 +193,12 @@ ImportModal.tsx の onSuccess で `setSlots(...)` の後に `resetRecipeMeta()` 
 
 - [ ] **Step 3: RecipeListModal の mutation フィードバック(fix + テスト)**
 
-open/duplicate/remove の `isPending` 中は該当行のボタン 3 つを disabled にし、いずれかの
-`isError` で `<p className="text-xs text-error">操作に失敗しました</p>` をヘッダ下に表示する
-(SaveModal と同じパターン)。テスト: fetch を reject させ「操作に失敗しました」表示を検証、
-pending 中 disabled は resolve しない Promise で検証(いずれか 1 ケースで可)。
+open/duplicate/remove は行 id に紐づかない共有 useMutation のため、**行スコープの pending は
+`mutation.isPending && mutation.variables === r.id`** で判定し、該当行のボタン 3 つを disabled に
+する。いずれかの `isError` で `<p className="text-xs text-error">操作に失敗しました</p>` を
+ヘッダ下に表示する(`RecipeControls.tsx` 内 `RecipeSaveModal` と同じ表示パターン)。
+テスト: fetch を reject させ「操作に失敗しました」表示を検証、pending 中 disabled は
+resolve しない Promise + variables 一致行で検証(いずれか 1 ケースで可)。
 
 コミット: `git commit -m "fix(builder): レシピ一覧モーダルに失敗表示とpending無効化 [M3a]"`
 
@@ -262,6 +264,8 @@ presets:
 
 ```yaml
 # パーツ別調整(FACS AU を背骨にグループ化。M3 設計 §1 / 感情表現分類の知見メモ §6)
+# 口は AU12/15/17(口角)と AU23-27(開閉)を別グループにする — パーツ選択の
+# グループ内置換で「parted lips を選ぶと open mouth は置換され smile は残る」を実現するため
 # 全タグ実カタログ突合済み(2026-07-08)。低頻度(500 post 未満)の語は初期辞書から除外済み。
 # catchlight は目のサイズ・形状系と分離管理する(ネガでハイライトまで消える事故の防止)
 groups:
@@ -274,15 +278,18 @@ groups:
   - id: cheeks
     label: "頬"
     tags: [blush, nose blush, full-face blush, blush stickers, puffy cheeks]
-  - id: mouth
-    label: "口"
-    tags: [smile, light smile, grin, smirk, frown, pout, scowl, closed mouth, parted lips, open mouth, clenched teeth, wavy mouth, licking lips, drooling]
+  - id: mouth-corner
+    label: "口角"
+    tags: [smile, light smile, grin, smirk, frown, pout, scowl]
+  - id: mouth-open
+    label: "口の開閉"
+    tags: [closed mouth, parted lips, open mouth, clenched teeth, wavy mouth]
   - id: symbols
     label: "記号"
     tags: [":d", ":o", ":3", ":t", "^_^", o_o, "0_0", "^^^", "=_=", "@_@", x_x, spoken heart, spoken ellipsis]
   - id: effects
     label: "エフェクト"
-    tags: [sweat, sweatdrop, flying sweatdrops, tears, tearing up, streaming tears, happy tears, anger vein, trembling, heavy breathing, shaded face, turn pale]
+    tags: [sweat, sweatdrop, flying sweatdrops, tears, tearing up, streaming tears, happy tears, anger vein, trembling, heavy breathing, shaded face, turn pale, licking lips, drooling]
   - id: catchlight
     label: "ハイライト"
     tags: [gradient eyes, eye reflection]
@@ -424,7 +431,8 @@ params:
 
 - [ ] **Step 3: RuleSet 拡張の RED→GREEN**
 
-rules.rs: `RULE_FILES` に 2 ファイル追加(13 件)、`RuleSet` にフィールド追加、load に:
+rules.rs: `RULE_FILES` を `[&str; 11]` → `[&str; 13]` に(2 ファイル追加)、モジュール doc の
+「全 11 ルール」等の件数表記も更新、`RuleSet` にフィールド追加、load に:
 
 ```rust
         let (eo_sev, eo): (_, TagCountParams) = load_rule(rules_dir, "expression-overload.yaml")?;
@@ -611,13 +619,13 @@ git commit -m "feat(validate): 表情固有ルール2本(overload/incoherent) [M
         assert_eq!(joy.emotion, "喜");
         assert_eq!(joy.intensity, 2);
         assert!(joy.tags.contains(&"sparkling eyes".to_string()));
-        assert_eq!(seeds.groups.len(), 7);
+        assert_eq!(seeds.groups.len(), 8);
         assert!(seeds.groups.iter().any(|g| g.id == "catchlight"));
         assert!(seeds.links.iter().any(|l| l.trigger == "smile"));
     }
 ```
 
-(他 4 件は tempdir に破損 YAML を書いて matches! で検証 — presets.rs の既存テストと同型)
+(他 5 件: 空 presets / 不正 emotion / intensity 0 / id 重複 / **ファイル欠落(presets.yaml なし → PresetError::Io)** — tempdir に破損 YAML を書き matches! で検証。presets.rs の既存テストと同型)
 
 - [ ] **Step 2: 配線(state / main / test_support)**
 
@@ -688,7 +696,8 @@ git commit -m "feat(designer): 表情辞書ローダとGET /api/seeds/expression
 
 **Interfaces(Task 7 が依存):**
 - `ExpressionDraft { presetId: string | null; parts: Record<string, string | null>; extras: string[]; strength: number }`
-- `emptyDraft()` / `draftFromSlot(tags: SlotTag[])` / `deriveTags(draft, seeds): string[]` / `toSlotTags(draft): SlotTag[]` / `linkSuggestions(tags, links): {tag, reason}[]` / `guardMessages(tags, guards): string[]`
+  — **parts のセマンティクス(C1)**: キー不在 = そのまま / `null` =「なし」(グループのプリセット由来タグを外す)/ 文字列 = **グループ内置換**(プリセット由来の同グループタグを外して選択タグを入れる)
+- `emptyDraft()` / `draftFromSlot(tags: SlotTag[])` / `deriveTags(draft, seeds): string[]` / `toSlotTags(draft, seeds): SlotTag[]` / `linkSuggestions(tags, links): {tag, reason}[]` / `guardMessages(tags, guards): string[]`
 
 - [ ] **Step 1: types/expressions.ts(バックエンドのレスポンス形状と対応)**
 
@@ -772,10 +781,18 @@ import type { ExpressionSeeds } from "../../src/types/expressions";
 
 const SEEDS: ExpressionSeeds = {
   presets: [
-    { id: "joy", emotion: "喜", label: "喜び", intensity: 2, tags: ["smile", "happy"] },
+    {
+      id: "joy",
+      emotion: "喜",
+      label: "喜び",
+      intensity: 2,
+      tags: ["smile", "happy", "open mouth", "sparkling eyes"],
+    },
   ],
   groups: [
-    { id: "eyes", label: "目", tags: ["wide-eyed", "closed eyes"] },
+    { id: "eyes", label: "目", tags: ["sparkling eyes", "wide-eyed", "closed eyes"] },
+    { id: "mouth-corner", label: "口角", tags: ["smile", "frown"] },
+    { id: "mouth-open", label: "口の開閉", tags: ["open mouth", "parted lips"] },
     { id: "cheeks", label: "頬", tags: ["blush"] },
   ],
   links: [
@@ -785,19 +802,26 @@ const SEEDS: ExpressionSeeds = {
 };
 
 describe("expressionDraft", () => {
-  it("deriveTagsはプリセット→パーツ→追加分の順で合成し重複を除く", () => {
+  it("deriveTagsはパーツ選択でグループ内のプリセットタグを置換する", () => {
+    // mouth-open=parted lips → open mouth が置換され smile(口角)は残る。
+    // eyes=null(なし)→ sparkling eyes が外れる。extras は末尾に加算
     const draft = {
       ...emptyDraft(),
       presetId: "joy",
-      parts: { eyes: "closed eyes", cheeks: "blush" },
-      extras: ["blush", "tears"],
+      parts: { "mouth-open": "parted lips", eyes: null },
+      extras: ["tears"],
     };
+    expect(deriveTags(draft, SEEDS)).toEqual(["smile", "happy", "parted lips", "tears"]);
+  });
+
+  it("deriveTagsはパーツ未選択ならプリセットをそのまま使い重複を除く", () => {
+    const draft = { ...emptyDraft(), presetId: "joy", extras: ["smile", "blush"] };
     expect(deriveTags(draft, SEEDS)).toEqual([
       "smile",
       "happy",
-      "closed eyes",
+      "open mouth",
+      "sparkling eyes",
       "blush",
-      "tears",
     ]);
   });
 
@@ -863,7 +887,9 @@ export function emptyDraft(): ExpressionDraft {
 }
 
 // 既存の expression スロットを編集継続用に読み込む(プリセット逆引きはしない —
-// タグ集合からの復元は多義的なため extras として保持する)
+// タグ集合からの復元は多義的なため extras として保持する)。
+// weight は全タグ一様(0.5〜1.5 = スライダー範囲)のときだけ strength に復元し、
+// 非一様の場合は strength=1 とする(適用時に全体強度へ統一される仕様 — レビュー I3 の決定)
 export function draftFromSlot(tags: SlotTag[]): ExpressionDraft {
   const weights = tags.map((t) => t.weight);
   const first = weights[0];
@@ -877,15 +903,26 @@ export function draftFromSlot(tags: SlotTag[]): ExpressionDraft {
   };
 }
 
-// プリセット → パーツ選択 → 追加分の順で合成する(先勝ちで重複除去)
+// プリセット → パーツ選択 → 追加分の順で合成する(先勝ちで重複除去)。
+// パーツはグループ内置換: 選択(タグ or なし=null)があるグループのプリセット由来タグを外す
+// (モックの「parted lips 選択で open mouth が消える」挙動。M3a レビュー C1)
 export function deriveTags(draft: ExpressionDraft, seeds: ExpressionSeeds): string[] {
   const preset = seeds.presets.find((p) => p.id === draft.presetId);
-  const ordered = [
-    ...(preset?.tags ?? []),
-    ...seeds.groups.map((g) => draft.parts[g.id]).filter((t): t is string => t != null),
-    ...draft.extras,
-  ];
-  return [...new Set(ordered)];
+  const touched = new Set(Object.keys(draft.parts));
+  const groupOf = new Map<string, string>();
+  for (const g of seeds.groups) {
+    for (const t of g.tags) {
+      groupOf.set(t, g.id);
+    }
+  }
+  const base = (preset?.tags ?? []).filter((t) => {
+    const gid = groupOf.get(t);
+    return gid === undefined || !touched.has(gid);
+  });
+  const selected = seeds.groups
+    .map((g) => draft.parts[g.id])
+    .filter((t): t is string => typeof t === "string");
+  return [...new Set([...base, ...selected, ...draft.extras])];
 }
 
 export function toSlotTags(draft: ExpressionDraft, seeds: ExpressionSeeds): SlotTag[] {
@@ -955,7 +992,8 @@ git commit -m "feat(designer): 表情辞書の型とドラフト合成ロジッ�
 
 - [ ] **Step 1: SlotSection に headerAction prop を追加**
 
-`SlotSectionProps` に `headerAction?: ReactNode;` を追加し、`<h3>` を flex 行にして右端に描画:
+`SlotSectionProps` に `headerAction?: ReactNode;` を追加し(import を
+`import { useState, type ReactNode } from "react";` に変更)、`<h3>` を flex 行にして右端に描画:
 
 ```tsx
       <div className="mb-1.5 flex items-center justify-between">
@@ -1018,6 +1056,7 @@ export function ExpressionDesigner({ onClose }: ExpressionDesignerProps) {
   const [emotion, setEmotion] = useState<string | null>(null);
 
   const seeds = seedsQuery.data;
+  // ローディング/エラー中も共通シェル(ヘッダ+✕)を出し、閉じる手段を常に確保する(レビュー I2)
   if (seeds === undefined) {
     return (
       <div
@@ -1025,24 +1064,44 @@ export function ExpressionDesigner({ onClose }: ExpressionDesignerProps) {
         role="dialog"
         aria-label="表情デザイナー"
       >
-        <div className="rounded-lg border border-line bg-s1 p-6 text-xs text-muted">
-          {seedsQuery.isError ? "表情辞書を読み込めませんでした" : "読み込み中…"}
+        <div className="w-[420px] rounded-lg border border-line bg-s1">
+          <header className="flex items-center justify-between border-b border-line px-4 py-2">
+            <h2 className="text-sm font-bold">🎭 表情デザイナー</h2>
+            <button
+              type="button"
+              aria-label="閉じる"
+              onClick={onClose}
+              className="cursor-pointer text-muted hover:text-fg"
+            >
+              ✕
+            </button>
+          </header>
+          <p className="p-6 text-xs text-muted">
+            {seedsQuery.isError ? "表情辞書を読み込めませんでした" : "読み込み中…"}
+          </p>
         </div>
       </div>
     );
   }
 
+  // 感情チップは辞書の全分類(12 感情 + 無 = 13)。設計の「12分類」は 12 感情+無の意
   const emotions = [...new Set(seeds.presets.map((p) => p.emotion))];
   const variants = seeds.presets.filter((p) => emotion === null || p.emotion === emotion);
   const tags = deriveTags(draft, seeds);
   const suggestions = linkSuggestions(tags, seeds.links);
   const guards = guardMessages(tags, seeds.guards);
 
-  const togglePart = (groupId: string, tag: string) =>
-    setDraft((d) => ({
-      ...d,
-      parts: { ...d.parts, [groupId]: d.parts[groupId] === tag ? null : tag },
-    }));
+  // パーツ選択: 同値の再クリックで「そのまま」(キー削除)へ戻す。null =「なし」
+  const togglePart = (groupId: string, tag: string | null) =>
+    setDraft((d) => {
+      const parts = { ...d.parts };
+      if (groupId in parts && parts[groupId] === tag) {
+        delete parts[groupId];
+      } else {
+        parts[groupId] = tag;
+      }
+      return { ...d, parts };
+    });
 
   return (
     <div
@@ -1104,6 +1163,15 @@ export function ExpressionDesigner({ onClose }: ExpressionDesignerProps) {
               <div key={g.id} className="mb-2" data-testid={`part-group-${g.id}`}>
                 <p className="mb-1 text-[11px] text-muted">{g.label}</p>
                 <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => togglePart(g.id, null)}
+                    className={`${CHIP} ${
+                      g.id in draft.parts && draft.parts[g.id] === null ? CHIP_ON : CHIP_OFF
+                    }`}
+                  >
+                    なし
+                  </button>
                   {g.tags.map((tag) => (
                     <button
                       key={tag}
@@ -1130,11 +1198,11 @@ export function ExpressionDesigner({ onClose }: ExpressionDesignerProps) {
               ))}
             </div>
             <label className="mb-3 block text-xs text-muted">
-              全体強度 {draft.strength.toFixed(2)}(1.0 = 素通し)
+              全体強度 {draft.strength.toFixed(2)}(1.0 = 素通し。適用時に全タグへ統一)
               <input
                 type="range"
                 min="0.5"
-                max="1"
+                max="1.5"
                 step="0.05"
                 value={draft.strength}
                 onChange={(e) => setDraft((d) => ({ ...d, strength: Number(e.target.value) }))}
@@ -1261,7 +1329,7 @@ test("表情デザイナーでプリセットを適用すると表情スロッ�
 - [ ] **Step 2: 実行とフレーク検査**
 
 Run: `npm run test:e2e`
-Expected: 既存 8 本 + 新規 1 本 = 9 本 PASS
+Expected: 既存 7 本 + 新規 1 本 = 8 本 PASS
 
 Run: `for i in 1 2 3 4 5; do npm run test:e2e -- expression-designer || break; done`
 Expected: 5 回連続 PASS
@@ -1301,7 +1369,18 @@ curl -s localhost:8000/api/compose -X POST -H 'content-type: application/json' \
 
 UI 目視(デザイナー起動→選択→強度→適用→警告連動)は人間の確認待ちと report に明記。
 
-- [ ] **Step 3: CLAUDE.md の「現在の状態」を M3a 完了(M3b これから)に更新しコミット**
+- [ ] **Step 3: 旧情報の docs 是正(レビュー M3/M7)**
+
+- `docs/superpowers/specs/2026-07-08-m3-design.md` §1: 「bedroom eyes は実在」の記述を削除
+  (実カタログで非実在を再確認済み)。links の例の `suggest:` キーを実装どおり `tags:` に修正
+- `docs/spec-product.md` §3.2 ハイライト分離の例示タグを実在タグ(`gradient eyes, eye reflection`)へ修正
+
+```bash
+git add docs/
+git commit -m "docs: 表情辞書の実在確認結果をspecへ追随 [M3a]"
+```
+
+- [ ] **Step 4: CLAUDE.md の「現在の状態」を M3a 完了(M3b これから)に更新しコミット**
 
 ```bash
 git add CLAUDE.md
