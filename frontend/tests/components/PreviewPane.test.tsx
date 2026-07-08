@@ -11,14 +11,15 @@ const COMPOSE_RESULT = {
   tokens: {
     total: 6,
     per_tag: [
-      { tag: "smile", count: 1 },
-      { tag: "school uniform", count: 3 },
-      { tag: "masterpiece", count: 2 },
+      { tag: "smile", axis: "expression", count: 1 },
+      { tag: "school uniform", axis: "attire", count: 3 },
+      { tag: "masterpiece", axis: "quality", count: 2 },
     ],
     chunks: [6],
   },
   negative_tokens: { total: 4, chunks: [4] },
   warnings: [],
+  lora_suffix: "",
 };
 
 const MODEL_PRESETS_RESPONSE = [
@@ -38,6 +39,24 @@ const MODEL_PRESETS_RESPONSE = [
       notes: "V-pred: RescaleCFG(0.2)",
     },
     emphasis_policy: "conservative",
+    tag_format: "danbooru",
+  },
+  {
+    id: "illustrious-both",
+    arch: "illustrious",
+    name: "Illustrious (Both Quality)",
+    slot_order: [],
+    quality_tags: "masterpiece",
+    quality_position: "both",
+    negative_preset: "lowres",
+    year_tags: [],
+    gen_params: {
+      cfg: "7-8",
+      steps: "25-30",
+      sampler: "DPM++ 2M",
+      notes: "",
+    },
+    emphasis_policy: "liberal",
     tag_format: "danbooru",
   },
 ];
@@ -96,6 +115,7 @@ describe("PreviewPane", () => {
       modelId: "noobai-xl-vpred",
       dismissed: [],
       profile: "a1111",
+      loras: [],
     });
   });
 
@@ -255,6 +275,98 @@ describe("PreviewPane", () => {
     expect(await screen.findByTestId("warning-list")).toHaveTextContent("矛盾する可能性");
   });
 
+  it("compose結果のper_tagでバジェットバーのセグメントを描画する", async () => {
+    stubApi();
+    useSlotStore.getState().addTag("expression", "smile");
+    useSlotStore.getState().addTag("attire", "school uniform");
+    renderPane();
+
+    await screen.findByText("smile, school uniform, masterpiece");
+    const bar = screen.getByTestId("budget-bar");
+    expect(bar.querySelector(".flex")?.children).toHaveLength(3);
+  });
+
+  it("quality_position=bothの場合、品質タグが2回並んでもセグメントが正確に描画される", async () => {
+    // quality_position=both では backend の ordered_entries で品質タグが前後 2 回現れる。
+    // key の重複がないこと(累積オフセット方式で一意化)を検証する
+    const composeResultBoth = {
+      prompt: "smile, school uniform, masterpiece, masterpiece",
+      negative: "lowres, extra fingers",
+      tokens: {
+        total: 8,
+        per_tag: [
+          { tag: "smile", axis: "expression", count: 1 },
+          { tag: "masterpiece", axis: "quality", count: 2 },
+          { tag: "school uniform", axis: "attire", count: 3 },
+          { tag: "masterpiece", axis: "quality", count: 2 },
+        ],
+        chunks: [8],
+      },
+      negative_tokens: { total: 4, chunks: [4] },
+      warnings: [],
+      lora_suffix: "",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse(composeResultBoth);
+        }
+        if (url.includes("/api/presets/models")) {
+          return jsonResponse(MODEL_PRESETS_RESPONSE);
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    useSlotStore.setState({ modelId: "illustrious-both" });
+    useSlotStore.getState().addTag("expression", "smile");
+    useSlotStore.getState().addTag("attire", "school uniform");
+    renderPane();
+
+    await screen.findByText("smile, school uniform, masterpiece, masterpiece");
+    const bar = screen.getByTestId("budget-bar");
+    // per_tag が 4 要素なので、セグメント div も 4 つ存在すること
+    expect(bar.querySelector(".flex")?.children).toHaveLength(4);
+  });
+
+  it("lora_suffixがあるときLoRA行を表示しLoRA込みでコピーする", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse({ ...COMPOSE_RESULT, lora_suffix: "<lora:foo:0.8>" });
+        }
+        if (url.includes("/api/presets/models")) {
+          return jsonResponse(MODEL_PRESETS_RESPONSE);
+        }
+        return jsonResponse({});
+      }),
+    );
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    expect(await screen.findByTestId("lora-suffix")).toHaveTextContent("<lora:foo:0.8>");
+
+    fireEvent.click(screen.getByRole("button", { name: "LoRA 込みでコピー" }));
+
+    expect(writeText).toHaveBeenCalledWith("smile, school uniform, masterpiece <lora:foo:0.8>");
+  });
+
+  it("lora_suffixが空文字ならLoRA節を表示しない", async () => {
+    stubApi();
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    await screen.findByText("smile, school uniform, masterpiece");
+    expect(screen.queryByTestId("lora-suffix")).toBeNull();
+  });
+
   it("isStale中は前回結果にwarningsがあっても警告リストを表示しない", async () => {
     // compose が pending のまま戻らない状況(モデル切替直後など)を再現しつつ、
     // 直前に warnings 付き結果がキャッシュされていても isStale 中は出さないことを確認する回帰テスト
@@ -262,7 +374,7 @@ describe("PreviewPane", () => {
     useSlotStore.getState().addTag("expression", "smile");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const payload = toComposePayload(useSlotStore.getState().slots);
-    client.setQueryData(["compose", "noobai-xl-vpred", "a1111", payload], {
+    client.setQueryData(["compose", "noobai-xl-vpred", "a1111", payload, []], {
       ...COMPOSE_RESULT,
       warnings: [
         {

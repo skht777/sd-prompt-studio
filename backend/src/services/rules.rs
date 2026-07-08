@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// `RuleSet` が要求する全ファイル(欠落は起動エラー)
-pub const RULE_FILES: [&str; 13] = [
+pub const RULE_FILES: [&str; 14] = [
     "token-overflow.yaml",
     "quality-cut.yaml",
     "chunk-straddle.yaml",
@@ -26,6 +26,7 @@ pub const RULE_FILES: [&str; 13] = [
     "escape.yaml",
     "expression-overload.yaml",
     "expression-incoherent.yaml",
+    "lora-overload.yaml",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -97,7 +98,14 @@ pub struct QualityPositionRule {
     pub vocab: Vec<String>,
 }
 
-/// 全 13 ルールの設定(起動時ロード済み)
+/// 重み合計の上限ルール(`LoRA` の model 側 strength 合計等。M3b 設計 §7)
+#[derive(Debug, Clone)]
+pub struct WeightSumRule {
+    pub severity: Severity,
+    pub max_total: f64,
+}
+
+/// 全 14 ルールの設定(起動時ロード済み)
 #[derive(Debug, Clone)]
 pub struct RuleSet {
     pub token_overflow: RuleMeta,
@@ -113,6 +121,7 @@ pub struct RuleSet {
     pub quality_position: QualityPositionRule,
     pub expression_overload: TagCountRule,
     pub expression_incoherent: ConflictRule,
+    pub lora_overload: WeightSumRule,
 }
 
 /// YAML の共通枠 {rule, severity, params}
@@ -158,6 +167,11 @@ struct QualityPositionParams {
     vocab: Vec<String>,
 }
 
+#[derive(Default, Deserialize)]
+struct WeightSumParams {
+    max_total: f64,
+}
+
 /// 辞書値を検索側の正準形へ揃える(underscore・大文字・全角の混入を吸収)。
 /// 判定は正準名どうしで行うため、辞書側の表記ゆれは「静かな不発火」につながる — load 時に吸収する
 fn norm(s: &str) -> String {
@@ -187,84 +201,106 @@ fn load_rule<P: DeserializeOwned + Default>(
     Ok((parsed.severity, parsed.params))
 }
 
+/// severity のみを持つルール(params なし)を読む
+fn load_meta(dir: &Path, file: &str) -> Result<Severity, RuleError> {
+    let (severity, EmptyParams {}) = load_rule(dir, file)?;
+    Ok(severity)
+}
+
+/// 矛盾ペア形式のルール(conflict / expression-incoherent で共用)を読む
+fn load_conflict(dir: &Path, file: &str) -> Result<ConflictRule, RuleError> {
+    let (severity, params): (_, ConflictParams) = load_rule(dir, file)?;
+    Ok(ConflictRule {
+        severity,
+        pairs: params
+            .pairs
+            .into_iter()
+            .map(|(a, b)| (norm(&a), norm(&b)))
+            .collect(),
+    })
+}
+
+fn load_dialect(dir: &Path, file: &str) -> Result<DialectRule, RuleError> {
+    let (severity, params): (_, DialectParams) = load_rule(dir, file)?;
+    Ok(DialectRule {
+        severity,
+        applies_to_arch: params.applies_to_arch,
+        markers: params.markers.iter().map(|m| norm(m)).collect(),
+    })
+}
+
+fn load_negative_form(dir: &Path, file: &str) -> Result<NegativeFormRule, RuleError> {
+    let (severity, params): (_, NegativeFormParams) = load_rule(dir, file)?;
+    Ok(NegativeFormRule {
+        severity,
+        replacements: params
+            .replacements
+            .into_iter()
+            .map(|(k, v)| (norm(&k), norm(&v)))
+            .collect(),
+    })
+}
+
+/// タグ数上限形式のルール(neg-overload / expression-overload で共用)を読む
+fn load_tag_count(dir: &Path, file: &str) -> Result<TagCountRule, RuleError> {
+    let (severity, params): (_, TagCountParams) = load_rule(dir, file)?;
+    Ok(TagCountRule {
+        severity,
+        max_tags: params.max_tags,
+    })
+}
+
+fn load_overweight(dir: &Path, file: &str) -> Result<OverweightRule, RuleError> {
+    let (severity, params): (_, OverweightParams) = load_rule(dir, file)?;
+    Ok(OverweightRule {
+        severity,
+        max_weight: params.max_weight,
+    })
+}
+
+fn load_quality_position(dir: &Path, file: &str) -> Result<QualityPositionRule, RuleError> {
+    let (severity, params): (_, QualityPositionParams) = load_rule(dir, file)?;
+    Ok(QualityPositionRule {
+        severity,
+        vocab: params.vocab.iter().map(|v| norm(v)).collect(),
+    })
+}
+
+fn load_weight_sum(dir: &Path, file: &str) -> Result<WeightSumRule, RuleError> {
+    let (severity, params): (_, WeightSumParams) = load_rule(dir, file)?;
+    Ok(WeightSumRule {
+        severity,
+        max_total: params.max_total,
+    })
+}
+
 impl RuleSet {
     pub fn load(rules_dir: &Path) -> Result<Self, RuleError> {
-        let (token_overflow, EmptyParams {}) = load_rule(rules_dir, "token-overflow.yaml")?;
-        let (quality_cut, EmptyParams {}) = load_rule(rules_dir, "quality-cut.yaml")?;
-        let (chunk_straddle, EmptyParams {}) = load_rule(rules_dir, "chunk-straddle.yaml")?;
-        let (unknown_tag, EmptyParams {}) = load_rule(rules_dir, "unknown-tag.yaml")?;
-        let (escape, EmptyParams {}) = load_rule(rules_dir, "escape.yaml")?;
-        let (conflict_sev, conflict): (_, ConflictParams) = load_rule(rules_dir, "conflict.yaml")?;
-        let (dialect_sev, dialect): (_, DialectParams) = load_rule(rules_dir, "dialect-mix.yaml")?;
-        let (nf_sev, nf): (_, NegativeFormParams) = load_rule(rules_dir, "negative-form.yaml")?;
-        let (overload_sev, overload): (_, TagCountParams) =
-            load_rule(rules_dir, "neg-overload.yaml")?;
-        let (ow_sev, ow): (_, OverweightParams) = load_rule(rules_dir, "overweight.yaml")?;
-        let (qp_sev, qp): (_, QualityPositionParams) =
-            load_rule(rules_dir, "quality-position.yaml")?;
-        let (expr_overload_sev, expr_overload): (_, TagCountParams) =
-            load_rule(rules_dir, "expression-overload.yaml")?;
-        let (expr_incoherent_sev, expr_incoherent): (_, ConflictParams) =
-            load_rule(rules_dir, "expression-incoherent.yaml")?;
         Ok(Self {
             token_overflow: RuleMeta {
-                severity: token_overflow,
+                severity: load_meta(rules_dir, "token-overflow.yaml")?,
             },
             quality_cut: RuleMeta {
-                severity: quality_cut,
+                severity: load_meta(rules_dir, "quality-cut.yaml")?,
             },
             chunk_straddle: RuleMeta {
-                severity: chunk_straddle,
+                severity: load_meta(rules_dir, "chunk-straddle.yaml")?,
             },
             unknown_tag: RuleMeta {
-                severity: unknown_tag,
+                severity: load_meta(rules_dir, "unknown-tag.yaml")?,
             },
-            escape: RuleMeta { severity: escape },
-            conflict: ConflictRule {
-                severity: conflict_sev,
-                pairs: conflict
-                    .pairs
-                    .into_iter()
-                    .map(|(a, b)| (norm(&a), norm(&b)))
-                    .collect(),
+            escape: RuleMeta {
+                severity: load_meta(rules_dir, "escape.yaml")?,
             },
-            dialect_mix: DialectRule {
-                severity: dialect_sev,
-                applies_to_arch: dialect.applies_to_arch,
-                markers: dialect.markers.iter().map(|m| norm(m)).collect(),
-            },
-            negative_form: NegativeFormRule {
-                severity: nf_sev,
-                replacements: nf
-                    .replacements
-                    .into_iter()
-                    .map(|(k, v)| (norm(&k), norm(&v)))
-                    .collect(),
-            },
-            neg_overload: TagCountRule {
-                severity: overload_sev,
-                max_tags: overload.max_tags,
-            },
-            overweight: OverweightRule {
-                severity: ow_sev,
-                max_weight: ow.max_weight,
-            },
-            quality_position: QualityPositionRule {
-                severity: qp_sev,
-                vocab: qp.vocab.iter().map(|v| norm(v)).collect(),
-            },
-            expression_overload: TagCountRule {
-                severity: expr_overload_sev,
-                max_tags: expr_overload.max_tags,
-            },
-            expression_incoherent: ConflictRule {
-                severity: expr_incoherent_sev,
-                pairs: expr_incoherent
-                    .pairs
-                    .into_iter()
-                    .map(|(a, b)| (norm(&a), norm(&b)))
-                    .collect(),
-            },
+            conflict: load_conflict(rules_dir, "conflict.yaml")?,
+            dialect_mix: load_dialect(rules_dir, "dialect-mix.yaml")?,
+            negative_form: load_negative_form(rules_dir, "negative-form.yaml")?,
+            neg_overload: load_tag_count(rules_dir, "neg-overload.yaml")?,
+            overweight: load_overweight(rules_dir, "overweight.yaml")?,
+            quality_position: load_quality_position(rules_dir, "quality-position.yaml")?,
+            expression_overload: load_tag_count(rules_dir, "expression-overload.yaml")?,
+            expression_incoherent: load_conflict(rules_dir, "expression-incoherent.yaml")?,
+            lora_overload: load_weight_sum(rules_dir, "lora-overload.yaml")?,
         })
     }
 }
@@ -281,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn 実seedsの13ルールをロードできる() {
+    fn 実seedsの14ルールをロードできる() {
         let rules = RuleSet::load(&rules_dir()).unwrap();
         assert_eq!(rules.dialect_mix.severity, Severity::Error);
         assert!(rules.dialect_mix.markers.contains(&"score 9".to_string()));
@@ -314,6 +350,7 @@ mod tests {
                 .pairs
                 .contains(&("wide-eyed".to_string(), ":d".to_string()))
         );
+        assert!((rules.lora_overload.max_total - 1.5).abs() < 1e-9);
     }
 
     #[test]

@@ -364,6 +364,15 @@ def test_seeds検証はrulesの検出キーを突合しない(db_with_tags, tmp_
     assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
 
 
+def test_seeds検証はstylesのyearを突合対象外にする(db_with_tags, tmp_path):
+    # 年代タグは学習メタタグでカタログ非実在(rating と同じ扱い。M3 設計 §6)
+    _write_seed(tmp_path / "styles", "year.yaml", "tags: [newest, very awa]\n")
+    _write_seed(tmp_path / "styles", "media.yaml", "tags: [no_such_media_tag]\n")
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+    assert any("no_such_media_tag" in e for e in errors)
+    assert not any("newest" in e or "very awa" in e for e in errors)
+
+
 def test_規模検証はミニカタログでは件数存在のみ確認する(db_full):
     assert build_catalog.check_scale(db_full, mini=True) == []
 

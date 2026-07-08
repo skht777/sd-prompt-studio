@@ -60,6 +60,9 @@ async fn main() -> anyhow::Result<()> {
         &cli.seeds.join("expressions"),
     )
     .map_err(|e| anyhow::anyhow!("表情辞書のロードに失敗: {e}"))?;
+    let styles =
+        sd_prompt_studio_backend::services::styles::StyleSeeds::load(&cli.seeds.join("styles"))
+            .map_err(|e| anyhow::anyhow!("画風辞書のロードに失敗: {e}"))?;
     tracing::info!("プリセット {} 件をロード", presets.all().len());
 
     // user.sqlite はユーザーデータの置き場のため必ず作成する(失敗は起動エラー)
@@ -95,6 +98,7 @@ async fn main() -> anyhow::Result<()> {
         presets: Arc::new(presets),
         slot_seeds: Arc::new(slot_seeds),
         expressions: Arc::new(expressions),
+        styles: Arc::new(styles),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(rules),

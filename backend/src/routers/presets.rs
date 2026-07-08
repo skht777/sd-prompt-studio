@@ -12,6 +12,7 @@ pub fn router() -> Router<AppState> {
         .route("/presets/models", get(models))
         .route("/seeds/slots", get(slot_seeds))
         .route("/seeds/expressions", get(expression_seeds))
+        .route("/seeds/styles", get(style_seeds))
 }
 
 /// GET /api/presets/models — プリセット一覧(ファイル名昇順。先頭が UI の既定選択)
@@ -33,6 +34,19 @@ async fn expression_seeds(State(state): State<AppState>) -> impl IntoResponse {
         "guards": {
             "max_tags": state.rules.expression_overload.max_tags,
             "incoherent_pairs": state.rules.expression_incoherent.pairs,
+        },
+    }))
+}
+
+/// GET /api/seeds/styles — 画風デザイナー用の静的シード + `LoRA` 合計上限(RuleSet から同梱 = 単一ソース)
+async fn style_seeds(State(state): State<AppState>) -> impl IntoResponse {
+    let styles = state.styles.as_ref();
+    Json(serde_json::json!({
+        "media": styles.media,
+        "year": styles.year,
+        "bands": styles.bands,
+        "guards": {
+            "lora_max_total": state.rules.lora_overload.max_total,
         },
     }))
 }
@@ -102,5 +116,21 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(json["groups"][0]["id"], "eyebrows");
+    }
+
+    #[tokio::test]
+    async fn 画風の静的シードを返す() {
+        let (status, json) = get_json("/api/seeds/styles").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["media"].as_array().unwrap().len(), 16);
+        assert!(
+            json["year"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "very awa")
+        );
+        assert_eq!(json["bands"]["strong"], 500);
+        assert_eq!(json["guards"]["lora_max_total"], 1.5);
     }
 }

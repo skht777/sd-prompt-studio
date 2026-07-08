@@ -14,14 +14,16 @@ function toRecipeSlots(slots: Record<SlotAxis, SlotTag[]>): Partial<Record<SlotA
 export function RecipeControls() {
   const modelId = useSlotStore((s) => s.modelId);
   const slots = useSlotStore((s) => s.slots);
+  const loras = useSlotStore((s) => s.loras);
   const recipeName = useSlotStore((s) => s.recipeName);
   const savedSnapshot = useSlotStore((s) => s.savedSnapshot);
   const [saveOpen, setSaveOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
 
-  const hasContent = Object.values(slots).some((tags) => tags.length > 0);
+  // LoRA のみの新規ボードも「未保存」扱いにする(M3 設計 §7)
+  const hasContent = Object.values(slots).some((tags) => tags.length > 0) || loras.length > 0;
   const isDirty =
-    savedSnapshot === null ? hasContent : recipeSnapshot(modelId, slots) !== savedSnapshot;
+    savedSnapshot === null ? hasContent : recipeSnapshot(modelId, slots, loras) !== savedSnapshot;
 
   return (
     <div className="flex items-center gap-2 text-xs">
@@ -61,6 +63,7 @@ interface RecipeSaveModalProps {
 function RecipeSaveModal({ onClose }: RecipeSaveModalProps) {
   const modelId = useSlotStore((s) => s.modelId);
   const slots = useSlotStore((s) => s.slots);
+  const loras = useSlotStore((s) => s.loras);
   const recipeId = useSlotStore((s) => s.recipeId);
   const recipeName = useSlotStore((s) => s.recipeName);
   const recipeMemo = useSlotStore((s) => s.recipeMemo);
@@ -76,6 +79,7 @@ function RecipeSaveModal({ onClose }: RecipeSaveModalProps) {
         model: modelId ?? "",
         memo,
         slots: toRecipeSlots(slots),
+        loras,
       };
       return recipeId === null ? createRecipe(input) : updateRecipe(recipeId, input);
     },

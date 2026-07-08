@@ -10,66 +10,82 @@ expression: out
     "per_tag": [
       {
         "tag": "1girl",
+        "axis": "subject",
         "count": 2
       },
       {
         "tag": "solo",
+        "axis": "subject",
         "count": 2
       },
       {
         "tag": "hatsune miku (vocaloid)",
+        "axis": "character",
         "count": 8
       },
       {
         "tag": "general",
+        "axis": "rating",
         "count": 1
       },
       {
         "tag": "smile",
+        "axis": "expression",
         "count": 2
       },
       {
         "tag": "blush",
+        "axis": "expression",
         "count": 2
       },
       {
         "tag": "school uniform",
+        "axis": "attire",
         "count": 3
       },
       {
         "tag": "from side",
+        "axis": "framing",
         "count": 3
       },
       {
         "tag": "classroom",
+        "axis": "location",
         "count": 2
       },
       {
         "tag": "holding book",
+        "axis": "other",
         "count": 3
       },
       {
         "tag": "masterpiece",
+        "axis": "quality",
         "count": 2
       },
       {
         "tag": "best quality",
+        "axis": "quality",
         "count": 3
       },
       {
         "tag": "amazing quality",
+        "axis": "quality",
         "count": 3
       },
       {
         "tag": "very aesthetic",
+        "axis": "quality",
         "count": 3
       },
       {
         "tag": "absurdres",
+        "axis": "quality",
         "count": 3
       },
       {
         "tag": "newest",
+        "axis": "quality",
         "count": 2
       }
     ],

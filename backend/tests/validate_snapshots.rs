@@ -13,6 +13,7 @@ use sd_prompt_studio_backend::services::compose::{
 };
 use sd_prompt_studio_backend::services::presets::{PresetRegistry, SlotSeeds};
 use sd_prompt_studio_backend::services::rules::RuleSet;
+use sd_prompt_studio_backend::services::styles::StyleSeeds;
 use sd_prompt_studio_backend::services::validate::{Profile, ValidateContext, validate};
 
 fn tag(name: &str, weight: Option<f64>) -> SlotTagIn {
@@ -29,6 +30,7 @@ fn 代表問題ボードの警告スナップショット() {
     let preset = registry.get("illustrious-xl-v01").unwrap();
     let rules = RuleSet::load(&seeds_dir.join("rules")).unwrap();
     let slot_seeds = SlotSeeds::load(&seeds_dir.join("slots")).unwrap();
+    let style_seeds = StyleSeeds::load(&seeds_dir.join("styles")).unwrap();
     // 語彙は固定リスト(実カタログ非依存でテストを決定論化)
     let names = ["smile", "light smile", "day", "night", "1girl", "blurry"];
     let vocabulary = TagVocabulary {
@@ -71,7 +73,9 @@ fn 代表問題ボードの警告スナップショット() {
             rules: &rules,
             vocabulary: &vocabulary,
             seeds: &slot_seeds,
+            styles: &style_seeds,
             profile: Profile::A1111,
+            loras: &[],
         },
     );
     insta::assert_json_snapshot!("problem-board-warnings", warnings);

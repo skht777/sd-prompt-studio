@@ -17,14 +17,18 @@ export function RecipeListModal({ onClose }: RecipeListModalProps) {
   const queryClient = useQueryClient();
   const setModel = useSlotStore((s) => s.setModel);
   const setSlots = useSlotStore((s) => s.setSlots);
+  const setLoras = useSlotStore((s) => s.setLoras);
   const markSaved = useSlotStore((s) => s.markSaved);
 
-  // 開く: モデル切替 → スロット全置換 → メタ記録(markSaved は set 適用後の状態を読む)
+  // 開く: モデル切替 → スロット全置換 → LoRA 全置換 → メタ記録
+  // (markSaved は set 適用後の状態を読むため、setLoras を先に呼ばないと開いた瞬間 dirty になる。
+  //  古いレシピは loras が欠落し得るため ?? [] で補う)
   const open = useMutation({
     mutationFn: fetchRecipe,
     onSuccess: (recipe) => {
       setModel(recipe.model);
       setSlots(recipe.slots);
+      setLoras(recipe.loras ?? []);
       markSaved(recipe.id, recipe.name, recipe.memo);
       onClose();
     },

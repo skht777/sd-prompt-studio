@@ -40,16 +40,19 @@ sd-prompt-studio/
 GET  /api/health, /api/ready
 GET  /api/tags/search?q=&axis=&limit=       # FTS + エイリアス名寄せ、post数付き
 GET  /api/tags/:name                        # 詳細(軸、エイリアス、共起上位)
-GET  /api/artists/search?q=                 # アーティストタグ + post数
 GET  /api/suggest?tags=a,b&axis=            # 共起サジェスト(PMI順)
 GET  /api/presets/models                    # モデルプリセット一覧(seeds 由来)
-GET  /api/presets/expressions               # 表情プリセット
+GET  /api/seeds/expressions                 # 表情プリセット
+GET  /api/seeds/styles                      # 画風辞書(media/year/artist_bands)+ guards(lora_max_total 等)
 POST /api/compose                           # スロット構造 → {prompt, negative, warnings[],
-                                            #   tokens: {total, per_tag[], chunks[]}}  (75トークンルール §2.4)
-CRUD /api/recipes                           # レシピ保存・一覧・複製
+                                            #   tokens: {total, per_tag[], chunks[]}, lora_suffix}  (75トークンルール §2.4)
+CRUD /api/recipes                           # レシピ保存・一覧・複製(loras 同梱)
 GET  /api/recipes/:id/export?format=text|wildcard|json
 POST /api/decompose                         # プロンプト文字列 → スロット構造(逆分解)
+CRUD /api/loras                             # LoRA 登録(user.sqlite v2。compose の loras[] 入力元)
 ```
+
+`GET /api/artists/search` は個別エンドポイントとして新設せず、`GET /api/tags/search?axis=artist` で代替する(M3b 決定。アーティストタグも tags 語彙の一部であり検索実装を共通化するため)。
 
 compose/decompose と検証はバックエンド実装(テスト容易性優先)。フロントは編集のたびに
 debounce して呼ぶ(ローカル通信なので十分高速)。

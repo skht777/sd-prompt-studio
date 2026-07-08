@@ -4,6 +4,7 @@ import { composeOptions, toComposePayload } from "../hooks/api/compose";
 import { modelPresetsOptions } from "../hooks/api/presets";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useSlotStore } from "../stores/slotStore";
+import { BudgetBar } from "./BudgetBar";
 import { ImportModal } from "./ImportModal";
 import { WarningList } from "./WarningList";
 
@@ -34,9 +35,10 @@ export function PreviewPane() {
   const slots = useSlotStore((s) => s.slots);
   const modelId = useSlotStore((s) => s.modelId);
   const profile = useSlotStore((s) => s.profile);
+  const loras = useSlotStore((s) => s.loras);
   const payload = useMemo(() => toComposePayload(slots), [slots]);
   const debouncedPayload = useDebouncedValue(payload, 300);
-  const compose = useQuery(composeOptions(modelId, debouncedPayload, profile));
+  const compose = useQuery(composeOptions(modelId, debouncedPayload, profile, loras));
   const presets = useQuery(modelPresetsOptions());
   const preset = presets.data?.find((p) => p.id === modelId);
   const [positiveCopy, setPositiveCopy] = useState<CopyState>("idle");
@@ -44,13 +46,16 @@ export function PreviewPane() {
   const [importOpen, setImportOpen] = useState(false);
 
   // placeholderData は enabled: false でも直前の成功 data を残すため、
-  // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)
-  const isEmpty = Object.keys(debouncedPayload).length === 0;
+  // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)。
+  // LoRA のみ(スロット空)でもプレビューは生かす(§7 別レーン契約)
+  const isEmpty = Object.keys(debouncedPayload).length === 0 && loras.length === 0;
   const prompt = isEmpty ? "" : (compose.data?.prompt ?? "");
   const negative = isEmpty ? "" : (compose.data?.negative ?? "");
   const total = isEmpty ? 0 : (compose.data?.tokens.total ?? 0);
   const negativeTotal = isEmpty ? 0 : (compose.data?.negative_tokens.total ?? 0);
   const chunkCount = isEmpty ? 0 : (compose.data?.tokens.chunks.length ?? 0);
+  const perTag = isEmpty ? [] : (compose.data?.tokens.per_tag ?? []);
+  const loraSuffix = isEmpty ? "" : (compose.data?.lora_suffix ?? "");
 
   // モデル切替時、placeholderData は新結果が届くまで旧モデルの結果を表示し続けるため、
   // isFetching/isPlaceholderData の間は「更新中」を示しコピーを封じる(古い結果のコピー事故を防ぐ)
@@ -82,6 +87,7 @@ export function PreviewPane() {
       >
         {total} <span className="text-sm text-muted">/ 75</span>
       </p>
+      <BudgetBar perTag={perTag} total={total} />
       <WarningList warnings={warnings} />
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-bold text-muted">ポジティブ</h2>
@@ -129,6 +135,25 @@ export function PreviewPane() {
       >
         {negative === "" ? <span className="font-sans">—</span> : negative}
       </p>
+      {loraSuffix !== "" && (
+        <div>
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-muted">LoRA(トークン計数外)</h2>
+            <button
+              type="button"
+              aria-label="LoRA 込みでコピー"
+              onClick={() => copy([prompt, loraSuffix].filter(Boolean).join(" "), setPositiveCopy)}
+              disabled={isStale}
+              className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2 disabled:cursor-default disabled:opacity-30"
+            >
+              LoRA 込みでコピー
+            </button>
+          </div>
+          <p className="font-mono text-xs break-words text-muted" data-testid="lora-suffix">
+            {loraSuffix}
+          </p>
+        </div>
+      )}
       {preset !== undefined && (
         <div className="mt-auto">
           <h2 className="mb-1.5 text-xs font-bold text-muted">推奨生成パラメータ({preset.name})</h2>

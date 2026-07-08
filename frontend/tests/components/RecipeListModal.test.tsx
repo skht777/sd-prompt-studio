@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecipeListModal } from "../../src/components/RecipeListModal";
-import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
+import { emptySlots, recipeSnapshot, useSlotStore } from "../../src/stores/slotStore";
 
 const SUMMARIES = [
   {
@@ -18,6 +18,7 @@ const SUMMARIES = [
 const FULL_RECIPE = {
   ...SUMMARIES[0],
   slots: { expression: [{ name: "smile", weight: 0.8 }] },
+  loras: [{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }],
 };
 
 function stubApi(onCall?: (url: string, init?: RequestInit) => void) {
@@ -51,6 +52,7 @@ describe("RecipeListModal", () => {
     useSlotStore.setState({
       slots: emptySlots(),
       modelId: null,
+      loras: [],
       recipeId: null,
       recipeName: null,
       recipeMemo: "",
@@ -65,7 +67,7 @@ describe("RecipeListModal", () => {
     expect(screen.getByText("制服セット")).toBeInTheDocument();
   });
 
-  it("開くでモデルとスロットが読み込まれメタが記録される", async () => {
+  it("開くでモデル・スロット・lorasが読み込まれメタが記録される", async () => {
     stubApi();
     const onClose = vi.fn();
     renderModal(onClose);
@@ -79,9 +81,35 @@ describe("RecipeListModal", () => {
     const s = useSlotStore.getState();
     expect(s.modelId).toBe("noobai-xl-vpred");
     expect(s.slots.expression).toEqual([{ name: "smile", weight: 0.8 }]);
+    expect(s.loras).toEqual([{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }]);
     expect(s.recipeName).toBe("学園もの");
     expect(s.recipeMemo).toBe("制服セット");
+    // setLoras が markSaved より前に適用されているため、開いた直後は dirty にならない
+    expect(recipeSnapshot(s.modelId, s.slots, s.loras)).toBe(s.savedSnapshot);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("lorasが無い古いレシピを開くと空配列に補われる", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/recipes/1" && (init?.method ?? "GET") === "GET") {
+          const { loras: _loras, ...withoutLoras } = FULL_RECIPE;
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(withoutLoras) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
+      }),
+    );
+    renderModal();
+    await screen.findByText("学園もの");
+
+    fireEvent.click(screen.getByRole("button", { name: "学園もの を開く" }));
+
+    await waitFor(() => {
+      expect(useSlotStore.getState().recipeId).toBe(1);
+    });
+    expect(useSlotStore.getState().loras).toEqual([]);
   });
 
   it("削除でDELETEが送られる", async () => {

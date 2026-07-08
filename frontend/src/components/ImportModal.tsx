@@ -13,11 +13,14 @@ export function ImportModal({ onClose }: ImportModalProps) {
   const [text, setText] = useState("");
   const modelId = useSlotStore((s) => s.modelId);
   const setSlots = useSlotStore((s) => s.setSlots);
+  const setLoras = useSlotStore((s) => s.setLoras);
   const resetRecipeMeta = useSlotStore((s) => s.resetRecipeMeta);
   const decompose = useMutation({
     mutationFn: () => fetchDecompose(modelId ?? "", text),
     onSuccess: (result) => {
       setSlots(result.slots as Partial<Record<SlotAxis, SlotTag[]>>);
+      // 取り込み = 新規扱いの一部として LoRA もクリアする(別のプロンプトの取り込みのため)
+      setLoras([]);
       // 別のプロンプトの取り込みなので、開いていたレシピへの上書き事故を防ぐため新規扱いにする
       resetRecipeMeta();
     },

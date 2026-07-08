@@ -20,8 +20,9 @@ export function emptyDraft(): ExpressionDraft {
 
 // 既存の expression スロットを編集継続用に読み込む(プリセット逆引きはしない —
 // タグ集合からの復元は多義的なため extras として保持する)。
-// weight は全タグ一様(0.5〜1.5 = スライダー範囲)のときだけ strength に復元し、
-// 非一様の場合は strength=1 とする(適用時に全体強度へ統一される仕様 — レビュー I3 の決定)
+// weight は全タグ一様のときだけ strength に復元し(範囲検査はしない — スライダー外の値は
+// range input 表示上 clamp されるが、未操作なら適用時にそのまま保持される)、
+// 非一様の場合は strength=1 とする(適用時に全体強度へ統一される仕様)
 export function draftFromSlot(tags: SlotTag[]): ExpressionDraft {
   const weights = tags.map((t) => t.weight);
   const [first] = weights;

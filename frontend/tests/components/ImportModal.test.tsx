@@ -79,6 +79,23 @@ describe("ImportModal", () => {
     expect(useSlotStore.getState().recipeId).toBeNull();
   });
 
+  it("取り込み成功でlorasがクリアされる", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve(DECOMPOSE_RESULT) }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useSlotStore.getState().setLoras([{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }]);
+    renderModal();
+
+    fireEvent.change(screen.getByPlaceholderText(/既存のプロンプトを貼り付け/u), {
+      target: { value: "masterpiece, 1girl, (smile:0.8)" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "取り込む" }));
+
+    await screen.findByText("スロットへ反映しました");
+    expect(useSlotStore.getState().loras).toEqual([]);
+  });
+
   it("空テキストでは取り込むボタンが無効", () => {
     renderModal();
     expect(screen.getByRole("button", { name: "取り込む" })).toBeDisabled();
