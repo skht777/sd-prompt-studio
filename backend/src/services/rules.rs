@@ -78,7 +78,7 @@ pub struct NegativeFormRule {
 }
 
 #[derive(Debug, Clone)]
-pub struct NegOverloadRule {
+pub struct TagCountRule {
     pub severity: Severity,
     pub max_tags: usize,
 }
@@ -106,7 +106,7 @@ pub struct RuleSet {
     pub conflict: ConflictRule,
     pub dialect_mix: DialectRule,
     pub negative_form: NegativeFormRule,
-    pub neg_overload: NegOverloadRule,
+    pub neg_overload: TagCountRule,
     pub overweight: OverweightRule,
     pub quality_position: QualityPositionRule,
 }
@@ -140,7 +140,7 @@ struct NegativeFormParams {
 }
 
 #[derive(Default, Deserialize)]
-struct NegOverloadParams {
+struct TagCountParams {
     max_tags: usize,
 }
 
@@ -193,7 +193,7 @@ impl RuleSet {
         let (conflict_sev, conflict): (_, ConflictParams) = load_rule(rules_dir, "conflict.yaml")?;
         let (dialect_sev, dialect): (_, DialectParams) = load_rule(rules_dir, "dialect-mix.yaml")?;
         let (nf_sev, nf): (_, NegativeFormParams) = load_rule(rules_dir, "negative-form.yaml")?;
-        let (overload_sev, overload): (_, NegOverloadParams) =
+        let (overload_sev, overload): (_, TagCountParams) =
             load_rule(rules_dir, "neg-overload.yaml")?;
         let (ow_sev, ow): (_, OverweightParams) = load_rule(rules_dir, "overweight.yaml")?;
         let (qp_sev, qp): (_, QualityPositionParams) =
@@ -233,7 +233,7 @@ impl RuleSet {
                     .map(|(k, v)| (norm(&k), norm(&v)))
                     .collect(),
             },
-            neg_overload: NegOverloadRule {
+            neg_overload: TagCountRule {
                 severity: overload_sev,
                 max_tags: overload.max_tags,
             },
