@@ -23,6 +23,7 @@
 ## E2E — Playwright
 - `e2e/tests/*.test.ts`。webServer が backend/frontend を専用ポートで自動起動
 - スモーク(疎通)は常に維持し、主要フロー(タグ選択→直列化→コピー)を機能単位で追加
+- 消える要素の否定検証は `expect(locator).not.toBeVisible()` を使う(`not.toContainText` は要素が DOM ごと消えると 0 要素でタイムアウトする)
 
 ## 実行
 ```bash

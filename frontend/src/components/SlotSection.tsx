@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { SLOT_LABELS } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
 import { WeightPopover } from "./WeightPopover";
@@ -12,6 +13,8 @@ interface SlotSectionProps {
   /** 静的シードのトグルチップ(subject/rating 用) */
   suggestions?: string[];
   onSuggestion?: (axis: SlotAxis, name: string) => void;
+  /** 見出し右端の追加導線(M3a: expression 軸の表情デザイナー起動ボタン等) */
+  headerAction?: ReactNode;
 }
 
 export function SlotSection({
@@ -22,12 +25,16 @@ export function SlotSection({
   onMoveDown,
   suggestions,
   onSuggestion,
+  headerAction,
 }: SlotSectionProps) {
   const [openWeight, setOpenWeight] = useState<string | null>(null);
 
   return (
     <section className="border-b border-line/50 px-4 py-2" data-testid={`slot-${axis}`}>
-      <h3 className="mb-1.5 text-xs font-bold text-muted">{SLOT_LABELS[axis]}</h3>
+      <div className="mb-1.5 flex items-center justify-between">
+        <h3 className="text-xs font-bold text-muted">{SLOT_LABELS[axis]}</h3>
+        {headerAction}
+      </div>
       {suggestions !== undefined && suggestions.length > 0 && (
         <div className="mb-1.5 flex flex-wrap gap-1">
           {suggestions.map((name) => {

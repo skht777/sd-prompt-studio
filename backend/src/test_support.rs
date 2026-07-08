@@ -77,6 +77,10 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
         catalog,
         presets: Arc::new(PresetRegistry::load(&seeds.join("models")).expect("test presets")),
         slot_seeds: Arc::new(SlotSeeds::load(&seeds.join("slots")).expect("test slot seeds")),
+        expressions: Arc::new(
+            crate::services::expressions::ExpressionSeeds::load(&seeds.join("expressions"))
+                .expect("test expressions"),
+        ),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(

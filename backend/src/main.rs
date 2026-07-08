@@ -56,6 +56,10 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("静的シードのロードに失敗: {e}"))?;
     let rules = sd_prompt_studio_backend::services::rules::RuleSet::load(&cli.seeds.join("rules"))
         .map_err(|e| anyhow::anyhow!("検証ルールのロードに失敗: {e}"))?;
+    let expressions = sd_prompt_studio_backend::services::expressions::ExpressionSeeds::load(
+        &cli.seeds.join("expressions"),
+    )
+    .map_err(|e| anyhow::anyhow!("表情辞書のロードに失敗: {e}"))?;
     tracing::info!("プリセット {} 件をロード", presets.all().len());
 
     // user.sqlite はユーザーデータの置き場のため必ず作成する(失敗は起動エラー)
@@ -90,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
         catalog,
         presets: Arc::new(presets),
         slot_seeds: Arc::new(slot_seeds),
+        expressions: Arc::new(expressions),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(rules),

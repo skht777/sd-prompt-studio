@@ -102,6 +102,8 @@ pub fn validate(
     check_conflict(board, ctx, &mut warnings);
     check_negative_form(board, ctx, &mut warnings);
     check_quality_position(board, ctx, &mut warnings);
+    check_expression_overload(board, ctx, &mut warnings);
+    check_expression_incoherent(board, ctx, &mut warnings);
     check_overweight(board, ctx, &mut warnings);
     check_neg_overload(board, ctx, &mut warnings);
     check_token_overflow(output, ctx, &mut warnings);
@@ -433,6 +435,62 @@ fn check_quality_position(
             targets: matched.iter().map(|t| target(t)).collect(),
         }),
     });
+}
+
+// expression-overload: expression 軸のタグ過積載(平均化して逆効果 — M3 設計 §2)
+fn check_expression_overload(
+    board: &CanonicalBoard,
+    ctx: &ValidateContext<'_>,
+    out: &mut Vec<Warning>,
+) {
+    let count = board
+        .content
+        .iter()
+        .filter(|t| t.axis == "expression")
+        .count();
+    let max = ctx.rules.expression_overload.max_tags;
+    if count <= max {
+        return;
+    }
+    out.push(Warning {
+        rule: "expression-overload".to_string(),
+        severity: ctx.rules.expression_overload.severity,
+        message: format!(
+            "表情タグが {count} 個あります({max} 個を超えると平均化して逆効果になります)"
+        ),
+        targets: vec![],
+        fix: None,
+    });
+}
+
+// expression-incoherent: 開目系+開口系の同居(expression 軸内のみ。M3 設計 §2)
+fn check_expression_incoherent(
+    board: &CanonicalBoard,
+    ctx: &ValidateContext<'_>,
+    out: &mut Vec<Warning>,
+) {
+    for (a, b) in &ctx.rules.expression_incoherent.pairs {
+        let ta = board
+            .content
+            .iter()
+            .find(|t| t.axis == "expression" && t.name == *a);
+        let tb = board
+            .content
+            .iter()
+            .find(|t| t.axis == "expression" && t.name == *b);
+        let (Some(ta), Some(tb)) = (ta, tb) else {
+            continue;
+        };
+        out.push(Warning {
+            rule: "expression-incoherent".to_string(),
+            severity: ctx.rules.expression_incoherent.severity,
+            message: format!("「{a}」と「{b}」は破綻しやすい組み合わせです(開目+開口)"),
+            targets: vec![target(ta), target(tb)],
+            fix: Some(Fix::ChooseRemove {
+                options: vec![target(ta), target(tb)],
+            }),
+        });
+    }
 }
 
 // overweight: 重み > max_weight(Deep Fried の恐れ)。fix は上限値への減衰提案
@@ -923,5 +981,73 @@ mod tests {
             let w = warnings.iter().find(|w| w.rule == "neg-overload").unwrap();
             assert!(w.message.contains("31"), "message: {}", w.message);
         }
+    }
+
+    #[test]
+    fn quality_cutは品質先頭が75ちょうどでも発火する() {
+        let b = board(&[("expression", "smile", None)]);
+        // per_tag = [smile, masterpiece, best quality]。品質先頭 = 75 ちょうど
+        let out = synthetic_output(&b, &[75, 2, 2]);
+        let warnings = validate(&b, &out, &vctx(Profile::A1111));
+        assert!(rules_of(&warnings).contains(&"quality-cut"));
+    }
+
+    #[test]
+    fn unknown_tagは同一未知タグを1回だけ報告する() {
+        let b = board(&[
+            ("appearance", "nonexistent tag", None),
+            ("style", "nonexistent tag", None),
+        ]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let count = warnings.iter().filter(|w| w.rule == "unknown-tag").count();
+        assert_eq!(count, 1);
+    }
+
+    #[rstest]
+    #[case::正例_6個で発火(6, true)]
+    #[case::負例_5個は発火しない(5, false)]
+    fn expression_overloadは表情タグの過積載を検出する(
+        #[case] n: usize,
+        #[case] fires: bool,
+    ) {
+        let entries: Vec<(String, String, Option<f64>)> = (0..n)
+            .map(|i| ("expression".to_string(), format!("expr tag {i}"), None))
+            .collect();
+        let refs: Vec<(&str, &str, Option<f64>)> = entries
+            .iter()
+            .map(|(a, name, w)| (a.as_str(), name.as_str(), *w))
+            .collect();
+        let b = board(&refs);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert_eq!(rules_of(&warnings).contains(&"expression-overload"), fires);
+    }
+
+    #[rstest]
+    #[case::正例_開目と開口の同居("wide-eyed", "open mouth", true)]
+    #[case::負例_片方のみ("wide-eyed", "smile", false)]
+    fn expression_incoherentは破綻ペアを検出する(
+        #[case] a: &str,
+        #[case] b_tag: &str,
+        #[case] fires: bool,
+    ) {
+        let b = board(&[("expression", a, None), ("expression", b_tag, None)]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let hit = warnings.iter().find(|w| w.rule == "expression-incoherent");
+        assert_eq!(hit.is_some(), fires);
+        if fires {
+            let w = hit.unwrap();
+            assert_eq!(w.severity, Severity::Info);
+            assert!(matches!(&w.fix, Some(Fix::ChooseRemove { options }) if options.len() == 2));
+        }
+    }
+
+    #[test]
+    fn expression_incoherentはexpression軸以外では発火しない() {
+        let b = board(&[
+            ("framing", "wide-eyed", None),
+            ("other", "open mouth", None),
+        ]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        assert!(!rules_of(&warnings).contains(&"expression-incoherent"));
     }
 }

@@ -1,0 +1,30 @@
+# パーツ別調整(FACS AU を背骨にグループ化。M3 設計 §1 / 感情表現分類の知見メモ §6)
+# 口は AU12/15/17(口角)と AU23-27(開閉)を別グループにする — パーツ選択の
+# グループ内置換で「parted lips を選ぶと open mouth は置換され smile は残る」を実現するため
+# 全タグ実カタログ突合済み(2026-07-08)。低頻度(500 post 未満)の語は初期辞書から除外済み。
+# catchlight は目のサイズ・形状系と分離管理する(ネガでハイライトまで消える事故の防止)
+groups:
+  - id: eyebrows
+    label: "眉"
+    tags: [worried, raised eyebrow, raised eyebrows, furrowed brow, v-shaped eyebrows]
+  - id: eyes
+    label: "目"
+    tags: [wide-eyed, narrowed eyes, closed eyes, half-closed eyes, one eye closed, squinting, tareme, tsurime, jitome, sparkling eyes, empty eyes, constricted pupils, heart-shaped pupils]
+  - id: cheeks
+    label: "頬"
+    tags: [blush, nose blush, full-face blush, blush stickers, puffy cheeks]
+  - id: mouth-corner
+    label: "口角"
+    tags: [smile, light smile, grin, smirk, frown, pout, scowl]
+  - id: mouth-open
+    label: "口の開閉"
+    tags: [closed mouth, parted lips, open mouth, clenched teeth, wavy mouth]
+  - id: symbols
+    label: "記号"
+    tags: [":d", ":o", ":3", ":t", "^_^", o_o, "0_0", "^^^", "=_=", "@_@", x_x, spoken heart, spoken ellipsis]
+  - id: effects
+    label: "エフェクト"
+    tags: [sweat, sweatdrop, flying sweatdrops, tears, tearing up, streaming tears, happy tears, anger vein, trembling, heavy breathing, shaded face, turn pale, licking lips, drooling]
+  - id: catchlight
+    label: "ハイライト"
+    tags: [gradient eyes, eye reflection]

@@ -77,12 +77,14 @@ describe("slotStore", () => {
   });
 
   it("setSlotsはweight1.0をundefinedに正規化する", () => {
-    useSlotStore.getState().setSlots({ expression: [{ name: "smile", weight: 1.0 }] });
+    // 1 は「weight 1.0 相当(重みなし)」を表す
+    useSlotStore.getState().setSlots({ expression: [{ name: "smile", weight: 1 }] });
     expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile" }]);
   });
 
   it("replaceSlotもweight1.0をundefinedに正規化する", () => {
-    useSlotStore.getState().replaceSlot("expression", [{ name: "smile", weight: 1.0 }]);
+    // 1 は「weight 1.0 相当(重みなし)」を表す
+    useSlotStore.getState().replaceSlot("expression", [{ name: "smile", weight: 1 }]);
     expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile" }]);
   });
 
@@ -105,6 +107,17 @@ describe("slotStore", () => {
       to: { name: "no humans", weight: 0.8 },
     });
     expect(useSlotStore.getState().slots.subject).toEqual([{ name: "no humans", weight: 0.8 }]);
+  });
+
+  it("applyFixのreplace_tagは置換先が既存なら削除のみで重複を作らない", () => {
+    useSlotStore.getState().addTag("subject", "no humans");
+    useSlotStore.getState().addTag("subject", "without humans");
+    useSlotStore.getState().applyFix({
+      action: "replace_tag",
+      target: { axis: "subject", tag: "without humans" },
+      to: { name: "no humans" },
+    });
+    expect(useSlotStore.getState().slots.subject).toEqual([{ name: "no humans" }]);
   });
 
   it("applyFixは未知のaxisを無視する", () => {

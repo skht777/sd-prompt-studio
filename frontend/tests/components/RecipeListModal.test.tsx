@@ -109,4 +109,47 @@ describe("RecipeListModal", () => {
       expect(calls).toContainEqual(["/api/recipes/1/duplicate", "POST"]);
     });
   });
+
+  it("操作失敗時に失敗表示をする", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/recipes/1" && init?.method === "DELETE") {
+          return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
+      }),
+    );
+    renderModal();
+    await screen.findByText("学園もの");
+
+    fireEvent.click(screen.getByRole("button", { name: "学園もの を削除" }));
+
+    expect(await screen.findByText("操作に失敗しました")).toBeInTheDocument();
+  });
+
+  it("pending中は該当行の開く/複製/削除ボタンがdisabledになる", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/recipes/1" && (init?.method ?? "GET") === "GET") {
+          // 解決しない Promise で pending 状態を固定する
+          return new Promise(() => {});
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
+      }),
+    );
+    renderModal();
+    await screen.findByText("学園もの");
+
+    fireEvent.click(screen.getByRole("button", { name: "学園もの を開く" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "学園もの を開く" })).toBeDisabled();
+    });
+    expect(screen.getByRole("button", { name: "学園もの を複製" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "学園もの を削除" })).toBeDisabled();
+  });
 });

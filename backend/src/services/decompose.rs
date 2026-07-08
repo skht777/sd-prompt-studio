@@ -622,6 +622,13 @@ mod tests {
         assert!(out.warnings.is_empty());
     }
 
+    #[test]
+    fn 部分エスケープ混在はエスケープ分をリテラル維持し未エスケープ分を判定する() {
+        // \( はリテラル、後半の ) は未エスケープ → ambiguous 扱いで強調剥がし側の分岐に入る
+        let out = run("foo \\(bar)");
+        assert_eq!(slot_names(&out, "other"), ["foo (bar"]);
+    }
+
     /// frontend/tests/utils/slotRouting.test.ts の突合ケースと同一の表。
     /// 片方を変えたらもう片方も変えること(Rust/TS 二重管理の同期担保。M2 設計 §7)
     #[rstest]

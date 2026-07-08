@@ -1,0 +1,32 @@
+# 連動候補辞書(trigger がドラフトにあるとき tags を提案。M3 設計 §1)
+# 出典: 笑顔連動の処方 + EMFACS の prototypical AU 組み合わせ + 表情共起の人手選別分。
+# 処方由来の gentle happy smile / smiling eyes / raised cheeks 等はカタログ非実在のため
+# 収録せず、実在する近縁タグで表現する(突合 2026-07-08)
+links:
+  - trigger: smile
+    tags: ["^_^", tareme, blush]
+    reason: "目・頬の連動(口だけ笑いの防止)"
+  - trigger: laughing
+    tags: [closed eyes, open mouth, one eye closed]
+    reason: "閉じ目笑いが安定"
+  - trigger: sad
+    tags: [worried, frown, tearing up]
+    reason: "悲しみの眉・口・涙(AU1+15)"
+  - trigger: crying
+    tags: [worried, streaming tears, wavy mouth]
+    reason: "泣きの部品連動"
+  - trigger: angry
+    tags: [furrowed brow, v-shaped eyebrows, clenched teeth, anger vein]
+    reason: "怒りの眉・口・記号(AU4+7+23)"
+  - trigger: scared
+    tags: [wide-eyed, sweat, trembling, turn pale]
+    reason: "恐れの目・エフェクト(AU1+2+5+20)"
+  - trigger: surprised
+    tags: [wide-eyed, open mouth, raised eyebrows]
+    reason: "驚きの目・口・眉(AU1+2+5+26)"
+  - trigger: seductive smile
+    tags: [half-closed eyes, licking lips, heavy breathing]
+    reason: "共起実測の高一致(欲の連動)"
+  - trigger: embarrassed
+    tags: [blush, wavy mouth, looking away]
+    reason: "羞恥の頬・口・視線"
