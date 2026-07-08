@@ -8,10 +8,14 @@ Danbooru タグベースのアニメ系画像生成モデル(Illustrious XL / No
 
 M1 完了(catalog pipeline / タグ検索 / 最小ビルダー)、M2a 完了(プリセット駆動文法エンジン:
 seeds/models 5プリセット・エイリアス正準化・重み・ネガ出力・モデルセレクタ)、M2b 完了(検証エンジン
-11ルール・decompose・レシピ保存。UI でワンクリック修正/インポート/保存が一通り動く)、M3a 完了
-(表情デザイナー: seeds/expressions 26プリセット・8グループ、連動ガイド・タグ数ガード、検証ルール
-expression-overload/expression-incoherent の2本追加)。
-次は M3b(画風デザイナー+LoRA 最小形+バジェットバー)。まず docs/ の仕様書を読むこと:
+11ルール・decompose・レシピ保存。UI でワンクリック修正/インポート/保存が一通り動く)、**M3 完了**
+(M3a: 表情デザイナー — seeds/expressions 26プリセット・8グループ、連動ガイド・タグ数ガード、検証ルール
+expression-overload/expression-incoherent の2本追加。M3b: 画風デザイナー — アーティスト検索+効き予測
+バッジ・年代/メディアタグ・重みブレンド、LoRA 最小形(user.sqlite v2 移行・別レーン lora_suffix・
+lora-overload 警告)、バジェットバー(per_tag.axis によるスロット別色分け))。
+次は M4(共起サジェスト・レシピ保存/エクスポート・e2e 整備)——
+**着手前にドッグフーディングで優先度を見直すチェックポイントを挟む**(実運用で使ってみてから
+M4 のスコープ・優先順位を再確認する)。まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
 - `docs/spec-architecture.md` — 技術構成(Rust axum + React、pipeline、スキーマ、マイルストーン)
