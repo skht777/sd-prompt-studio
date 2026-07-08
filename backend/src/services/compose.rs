@@ -45,6 +45,14 @@ pub struct SlotTagIn {
     pub weight: Option<f64>,
 }
 
+/// compose リクエスト・レシピ保存で共用する `LoRA` 参照(登録エンティティは services/loras)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoraIn {
+    pub name: String,
+    pub model_weight: f64,
+    pub clip_weight: f64,
+}
+
 /// compose が参照する読み取り専用コンテキスト(起動時ロード済みデータ。純粋関数を保つ)
 pub struct ComposeContext<'a> {
     pub preset: &'a ModelPreset,

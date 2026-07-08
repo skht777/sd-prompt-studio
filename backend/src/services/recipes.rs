@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::services::compose::SlotTagIn;
+use crate::services::compose::{LoraIn, SlotTagIn};
 use crate::services::presets::REQUIRED_SLOT_AXES;
 use crate::services::user_db::UserDbError;
 
@@ -38,6 +38,8 @@ pub struct RecipeInput {
     #[serde(default)]
     pub memo: String,
     pub slots: HashMap<String, Vec<SlotTagIn>>,
+    #[serde(default)]
+    pub loras: Vec<LoraIn>,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,6 +59,7 @@ pub struct Recipe {
     pub model: String,
     pub memo: String,
     pub slots: serde_json::Value,
+    pub loras: serde_json::Value,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -64,12 +67,13 @@ pub struct Recipe {
 pub fn create(conn: &Connection, input: &RecipeInput) -> Result<Recipe, RecipeError> {
     validate_input(input)?;
     let slots_json = serde_json::to_string(&input.slots)?;
+    let loras_json = serde_json::to_string(&input.loras)?;
     conn.execute(
-        "INSERT INTO recipes(name, model, memo, slots_json, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4,
+        "INSERT INTO recipes(name, model, memo, slots_json, loras_json, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5,
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-        params![input.name, input.model, input.memo, slots_json],
+        params![input.name, input.model, input.memo, slots_json, loras_json],
     )?;
     get(conn, conn.last_insert_rowid())
 }
@@ -97,7 +101,7 @@ pub fn list(conn: &Connection) -> Result<Vec<RecipeSummary>, RecipeError> {
 pub fn get(conn: &Connection, id: i64) -> Result<Recipe, RecipeError> {
     let row = conn
         .query_row(
-            "SELECT id, name, model, memo, slots_json, created_at, updated_at
+            "SELECT id, name, model, memo, slots_json, loras_json, created_at, updated_at
              FROM recipes WHERE id = ?1",
             [id],
             |r| {
@@ -109,11 +113,12 @@ pub fn get(conn: &Connection, id: i64) -> Result<Recipe, RecipeError> {
                     r.get::<_, String>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
                 ))
             },
         )
         .optional()?;
-    let Some((rid, name, model, memo, slots_json, created_at, updated_at)) = row else {
+    let Some((rid, name, model, memo, slots_json, loras_json, created_at, updated_at)) = row else {
         return Err(RecipeError::NotFound(id));
     };
     Ok(Recipe {
@@ -122,6 +127,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Recipe, RecipeError> {
         model,
         memo,
         slots: serde_json::from_str(&slots_json)?,
+        loras: serde_json::from_str(&loras_json)?,
         created_at,
         updated_at,
     })
@@ -130,12 +136,20 @@ pub fn get(conn: &Connection, id: i64) -> Result<Recipe, RecipeError> {
 pub fn update(conn: &Connection, id: i64, input: &RecipeInput) -> Result<Recipe, RecipeError> {
     validate_input(input)?;
     let slots_json = serde_json::to_string(&input.slots)?;
+    let loras_json = serde_json::to_string(&input.loras)?;
     let n = conn.execute(
         "UPDATE recipes
-         SET name = ?1, model = ?2, memo = ?3, slots_json = ?4,
+         SET name = ?1, model = ?2, memo = ?3, slots_json = ?4, loras_json = ?5,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE id = ?5",
-        params![input.name, input.model, input.memo, slots_json, id],
+         WHERE id = ?6",
+        params![
+            input.name,
+            input.model,
+            input.memo,
+            slots_json,
+            loras_json,
+            id
+        ],
     )?;
     if n == 0 {
         return Err(RecipeError::NotFound(id));
@@ -147,8 +161,8 @@ pub fn duplicate(conn: &Connection, id: i64) -> Result<Recipe, RecipeError> {
     // 元レシピの存在確認を兼ねて取得する(不存在は NotFound)
     let src = get(conn, id)?;
     conn.execute(
-        "INSERT INTO recipes(name, model, memo, slots_json, created_at, updated_at)
-         SELECT name || ' (コピー)', model, memo, slots_json,
+        "INSERT INTO recipes(name, model, memo, slots_json, loras_json, created_at, updated_at)
+         SELECT name || ' (コピー)', model, memo, slots_json, loras_json,
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          FROM recipes WHERE id = ?1",
@@ -215,6 +229,7 @@ mod tests {
                     },
                 ],
             )]),
+            loras: vec![],
         }
     }
 
@@ -232,6 +247,47 @@ mod tests {
         assert!(got.slots["expression"][1].get("weight").is_none());
         // ミリ秒精度の UTC ISO8601(同一秒更新でも一覧順が安定する)
         assert!(got.created_at.ends_with('Z') && got.created_at.contains('.'));
+    }
+
+    #[test]
+    fn lorasを保存して取得すると復元される() {
+        let (_dir, db) = test_db();
+        let conn = db.open().unwrap();
+        let mut with_loras = input("LoRA付き");
+        with_loras.loras = vec![LoraIn {
+            name: "my_lora".to_string(),
+            model_weight: 0.8,
+            clip_weight: 0.7,
+        }];
+        let saved = create(&conn, &with_loras).unwrap();
+        let got = get(&conn, saved.id).unwrap();
+        assert_eq!(got.loras[0]["name"], "my_lora");
+        assert_eq!(got.loras[0]["model_weight"], 0.8);
+        assert_eq!(got.loras[0]["clip_weight"], 0.7);
+    }
+
+    #[test]
+    fn lorasを省略すると空配列で保存される() {
+        let (_dir, db) = test_db();
+        let conn = db.open().unwrap();
+        let saved = create(&conn, &input("LoRAなし")).unwrap();
+        let got = get(&conn, saved.id).unwrap();
+        assert_eq!(got.loras, serde_json::json!([]));
+    }
+
+    #[test]
+    fn 複製はlorasも引き継ぐ() {
+        let (_dir, db) = test_db();
+        let conn = db.open().unwrap();
+        let mut with_loras = input("LoRA付き原本");
+        with_loras.loras = vec![LoraIn {
+            name: "my_lora".to_string(),
+            model_weight: 0.8,
+            clip_weight: 0.7,
+        }];
+        let saved = create(&conn, &with_loras).unwrap();
+        let copy = duplicate(&conn, saved.id).unwrap();
+        assert_eq!(copy.loras, saved.loras);
     }
 
     #[test]

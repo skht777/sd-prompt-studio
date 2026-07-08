@@ -202,6 +202,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn loras付きで保存すると取得時に復元される() {
+        let cat = build_test_catalog();
+        let app = crate::bootstrap::build_app(test_state(&cat));
+
+        let mut body = recipe_body("LoRA付き");
+        body["loras"] = serde_json::json!([
+            {"name": "my_lora", "model_weight": 0.8, "clip_weight": 0.7}
+        ]);
+        let (status, saved) = send(&app, "POST", "/api/recipes", Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let id = saved["id"].as_i64().unwrap();
+
+        let (status, got) = send(&app, "GET", &format!("/api/recipes/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(got["loras"][0]["name"], "my_lora");
+    }
+
+    #[tokio::test]
     async fn 空の名前は400を返す() {
         let cat = build_test_catalog();
         let app = crate::bootstrap::build_app(test_state(&cat));
