@@ -133,7 +133,7 @@ knowledge の知見(七情ベース 22 プリセット、Danbooru 正準タグ�
 - **感情プリセット**: 七情(喜/怒/哀/懼/愛/悪/欲)× 強度 3 段の 22+ パターン。
   例: 喜び=`smile, happy, open mouth, sparkling eyes` / 涙をこらえる=`sad, tearing up, closed mouth, trembling` / 色欲=`seductive smile, half-closed eyes, parted lips, heavy breathing`
 - **パーツ別調整**: 目(開閉・形状)、眉、頬(blush 段階: blush→full-face blush)、口(closed→parted lips→open mouth)、記号(`:d`, `^_^`, `o_o`)、汗・涙・記号エフェクト
-- **強度スライダー**: 重み 0.5〜0.8 で「程度」を表現(`(smile:0.5)`=微笑み)する UI
+- **強度スライダー**: 重み 0.5〜1.5(0.5〜0.8 帯で「程度」を表現、`(smile:0.5)`=微笑み)する UI
 - **連動ルールのガイド**: 「口は笑うが目が無表情」を防ぐため、smile 選択時に `smiling eyes, raised cheeks` 等の連動候補を提示。開目+開口の破綻しやすい組み合わせは警告
 - **タグ数ガード**: 表情タグ 5 個超で「平均化して逆効果」警告
 - **ハイライト分離**: 目のサイズ系と catchlight 系(`gradient eyes, eye reflection`)を別グループ管理
