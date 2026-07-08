@@ -12,3 +12,4 @@ pub mod tag_text;
 pub mod tokens;
 pub mod user_db;
 pub mod validate;
+pub(crate) mod validate_checks;
