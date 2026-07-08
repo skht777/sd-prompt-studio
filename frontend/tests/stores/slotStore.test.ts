@@ -77,12 +77,14 @@ describe("slotStore", () => {
   });
 
   it("setSlotsはweight1.0をundefinedに正規化する", () => {
-    useSlotStore.getState().setSlots({ expression: [{ name: "smile", weight: 1.0 }] });
+    // 1 は「weight 1.0 相当(重みなし)」を表す
+    useSlotStore.getState().setSlots({ expression: [{ name: "smile", weight: 1 }] });
     expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile" }]);
   });
 
   it("replaceSlotもweight1.0をundefinedに正規化する", () => {
-    useSlotStore.getState().replaceSlot("expression", [{ name: "smile", weight: 1.0 }]);
+    // 1 は「weight 1.0 相当(重みなし)」を表す
+    useSlotStore.getState().replaceSlot("expression", [{ name: "smile", weight: 1 }]);
     expect(useSlotStore.getState().slots.expression).toEqual([{ name: "smile" }]);
   });
 

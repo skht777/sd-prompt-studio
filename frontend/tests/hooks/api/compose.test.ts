@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { composeOptions, toComposePayload } from "../../../src/hooks/api/compose";
 import { emptySlots } from "../../../src/stores/slotStore";
@@ -42,10 +43,10 @@ describe("composeOptions", () => {
       }),
     );
     vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     const payload = { expression: [{ name: "smile" }] };
-    const options = composeOptions("noobai-xl-vpred", payload, "truncate");
-    await options.queryFn?.({ queryKey: options.queryKey } as never);
+    await client.fetchQuery(composeOptions("noobai-xl-vpred", payload, "truncate"));
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/compose",
