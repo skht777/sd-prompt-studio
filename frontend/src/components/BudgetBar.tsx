@@ -1,3 +1,4 @@
+import type React from "react";
 import type { ComposeResult } from "../hooks/api/compose";
 
 interface BudgetBarProps {
@@ -31,16 +32,25 @@ export function BudgetBar({ perTag, total }: BudgetBarProps) {
   return (
     <div className="relative h-3 overflow-hidden rounded bg-s2" data-testid="budget-bar">
       <div className="flex h-full">
-        {perTag.map((p) => (
-          <div
-            // per_tag は compose の順序付きエントリで axis+tag の組は重複しない契約(compose.rs 参照)
-            key={`${p.axis}-${p.tag}`}
-            title={`${p.tag}(${p.axis}) ${p.count}`}
-            className={AXIS_BAR[p.axis] ?? "bg-s3"}
-            // 幅はトークン数由来のランタイム計算値(frontend-react.md の inline 許容例外)
-            style={{ width: `${(Math.min(p.count, DOMAIN) / DOMAIN) * 100}%` }}
-          />
-        ))}
+        {
+          perTag.reduce<{ offset: number; nodes: React.ReactNode[] }>(
+            (acc, p) => {
+              acc.offset += p.count;
+              acc.nodes.push(
+                <div
+                  // 累積オフセットで key を一意化する(quality_position=both では quality タグが 2 回現れる)
+                  key={`${p.axis}-${p.tag}-${acc.offset}`}
+                  title={`${p.tag}(${p.axis}) ${p.count}`}
+                  className={AXIS_BAR[p.axis] ?? "bg-s3"}
+                  // 幅はトークン数由来のランタイム計算値(frontend-react.md の inline 許容例外)
+                  style={{ width: `${(Math.min(p.count, DOMAIN) / DOMAIN) * 100}%` }}
+                />,
+              );
+              return acc;
+            },
+            { offset: 0, nodes: [] },
+          ).nodes
+        }
       </div>
       <div className="absolute inset-y-0 left-1/2 w-px bg-fg/40" title="75" />
       {total > DOMAIN && (

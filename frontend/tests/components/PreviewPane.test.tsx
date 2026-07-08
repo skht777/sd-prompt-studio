@@ -41,6 +41,24 @@ const MODEL_PRESETS_RESPONSE = [
     emphasis_policy: "conservative",
     tag_format: "danbooru",
   },
+  {
+    id: "illustrious-both",
+    arch: "illustrious",
+    name: "Illustrious (Both Quality)",
+    slot_order: [],
+    quality_tags: "masterpiece",
+    quality_position: "both",
+    negative_preset: "lowres",
+    year_tags: [],
+    gen_params: {
+      cfg: "7-8",
+      steps: "25-30",
+      sampler: "DPM++ 2M",
+      notes: "",
+    },
+    emphasis_policy: "liberal",
+    tag_format: "danbooru",
+  },
 ];
 
 function jsonResponse(body: unknown) {
@@ -266,6 +284,52 @@ describe("PreviewPane", () => {
     await screen.findByText("smile, school uniform, masterpiece");
     const bar = screen.getByTestId("budget-bar");
     expect(bar.querySelector(".flex")?.children).toHaveLength(3);
+  });
+
+  it("quality_position=bothの場合、品質タグが2回並んでもセグメントが正確に描画される", async () => {
+    // quality_position=both では backend の ordered_entries で品質タグが前後 2 回現れる。
+    // key の重複がないこと(累積オフセット方式で一意化)を検証する
+    const composeResultBoth = {
+      prompt: "smile, school uniform, masterpiece, masterpiece",
+      negative: "lowres, extra fingers",
+      tokens: {
+        total: 8,
+        per_tag: [
+          { tag: "smile", axis: "expression", count: 1 },
+          { tag: "masterpiece", axis: "quality", count: 2 },
+          { tag: "school uniform", axis: "attire", count: 3 },
+          { tag: "masterpiece", axis: "quality", count: 2 },
+        ],
+        chunks: [8],
+      },
+      negative_tokens: { total: 4, chunks: [4] },
+      warnings: [],
+      lora_suffix: "",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse(composeResultBoth);
+        }
+        if (url.includes("/api/presets/models")) {
+          return jsonResponse(MODEL_PRESETS_RESPONSE);
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    useSlotStore.setState({ modelId: "illustrious-both" });
+    useSlotStore.getState().addTag("expression", "smile");
+    useSlotStore.getState().addTag("attire", "school uniform");
+    renderPane();
+
+    await screen.findByText("smile, school uniform, masterpiece, masterpiece");
+    const bar = screen.getByTestId("budget-bar");
+    // per_tag が 4 要素なので、セグメント div も 4 つ存在すること
+    expect(bar.querySelector(".flex")?.children).toHaveLength(4);
   });
 
   it("lora_suffixがあるときLoRA行を表示しLoRA込みでコピーする", async () => {
