@@ -7,6 +7,7 @@ import type { SlotAxis } from "../types/slots";
 import { ExpressionDesigner } from "./ExpressionDesigner";
 import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
+import { StyleDesigner } from "./StyleDesigner";
 
 // スロットボード: 13 編集軸 + 品質(読取専用) + negative(手動追加)の15セクション(M2 設計 §4)
 export function SlotBoard() {
@@ -18,6 +19,7 @@ export function SlotBoard() {
   const moveDown = useSlotStore((s) => s.moveDown);
   const seeds = useQuery(slotSeedsOptions());
   const [designerOpen, setDesignerOpen] = useState(false);
+  const [styleDesignerOpen, setStyleDesignerOpen] = useState(false);
 
   // シードチップのトグル。rating は単一選択(general と explicit の同居は矛盾するため)
   const toggleSeed = (axis: SlotAxis, name: string) => {
@@ -61,6 +63,14 @@ export function SlotBoard() {
               >
                 🎭 表情デザイナー
               </button>
+            ) : axis === "style" ? (
+              <button
+                type="button"
+                onClick={() => setStyleDesignerOpen(true)}
+                className="cursor-pointer text-xs text-accent hover:underline"
+              >
+                🎨 画風デザイナー
+              </button>
             ) : undefined
           }
         />
@@ -75,6 +85,7 @@ export function SlotBoard() {
       />
       <NegativeInput onAdd={(name) => addTag("negative", name)} />
       {designerOpen && <ExpressionDesigner onClose={() => setDesignerOpen(false)} />}
+      {styleDesignerOpen && <StyleDesigner onClose={() => setStyleDesignerOpen(false)} />}
     </div>
   );
 }

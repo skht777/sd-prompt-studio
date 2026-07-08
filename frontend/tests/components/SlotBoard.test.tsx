@@ -117,6 +117,17 @@ describe("SlotBoard", () => {
     expect(subjectSection.queryByRole("button", { name: "🎭 表情デザイナー" })).toBeNull();
   });
 
+  it("画風デザイナー起動ボタンはstyle軸のみに出る", async () => {
+    renderBoard();
+    // 軸チップ「画風」(SLOT_LABELS.style見出し)との衝突防止のため、
+    // 各セクションのボタンクエリはコンテナスコープに限定する(Global Constraints #6)
+    const styleSection = within(await screen.findByTestId("slot-style"));
+    expect(styleSection.getByRole("button", { name: "🎨 画風デザイナー" })).toBeInTheDocument();
+
+    const subjectSection = within(screen.getByTestId("slot-subject"));
+    expect(subjectSection.queryByRole("button", { name: "🎨 画風デザイナー" })).toBeNull();
+  });
+
   it("上下ボタンで並び替えでき境界はdisabled", async () => {
     useSlotStore.getState().addTag("attire", "a");
     useSlotStore.getState().addTag("attire", "b");
