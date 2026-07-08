@@ -17,6 +17,8 @@ pub const CHUNK_SIZE: usize = 75;
 #[derive(Debug, Serialize)]
 pub struct PerTag {
     pub tag: String,
+    /// 由来スロット軸(quality 注入分は "quality"。バジェットバーの色分けに使う — M3 設計 §8)
+    pub axis: String,
     pub count: usize,
 }
 
@@ -55,13 +57,14 @@ pub fn format_weight(weight: Option<f64>) -> Option<String> {
     Some(s.trim_end_matches('0').trim_end_matches('.').to_string())
 }
 
-/// タグ列を実体テキストとして計数する(`per_tag` は prefix 差分コスト。M1c の意味論)
+/// タグ列を実体テキストとして計数する(`per_tag` は prefix 差分コスト。M1c の意味論)。
+/// entries は (name, axis) — 順序は直列化順(`ordered_entries`)と同一が契約
 #[must_use]
-pub fn count_tag_sequence<'a>(names: impl Iterator<Item = &'a str>) -> TokenInfo {
+pub fn count_tag_sequence<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> TokenInfo {
     let mut per_tag = Vec::new();
     let mut prefix = String::new();
     let mut prev = 0;
-    for name in names {
+    for (name, axis) in entries {
         if !prefix.is_empty() {
             prefix.push_str(", ");
         }
@@ -69,6 +72,7 @@ pub fn count_tag_sequence<'a>(names: impl Iterator<Item = &'a str>) -> TokenInfo
         let counted = tokens::count(&prefix);
         per_tag.push(PerTag {
             tag: name.to_string(),
+            axis: axis.to_string(),
             count: counted - prev,
         });
         prev = counted;

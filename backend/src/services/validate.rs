@@ -253,15 +253,25 @@ mod tests {
     /// 実トークナイザの BPE 境界に依存させない — 実出力との整合は Task 9 のスナップショットが担保)
     fn synthetic_output(base: &CanonicalBoard, counts: &[usize]) -> ComposeOutput {
         let mut out = real_output(base);
-        let names: Vec<String> = out.tokens.per_tag.iter().map(|p| p.tag.clone()).collect();
-        assert_eq!(names.len(), counts.len(), "counts は per_tag と同数を渡す");
+        let tag_axis: Vec<(String, String)> = out
+            .tokens
+            .per_tag
+            .iter()
+            .map(|p| (p.tag.clone(), p.axis.clone()))
+            .collect();
+        assert_eq!(
+            tag_axis.len(),
+            counts.len(),
+            "counts は per_tag と同数を渡す"
+        );
         out.tokens = TokenInfo {
             total: counts.iter().sum(),
-            per_tag: names
+            per_tag: tag_axis
                 .iter()
                 .zip(counts)
-                .map(|(tag, count)| PerTag {
+                .map(|((tag, axis), count)| PerTag {
                     tag: tag.clone(),
+                    axis: axis.clone(),
                     count: *count,
                 })
                 .collect(),

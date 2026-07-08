@@ -227,7 +227,7 @@ pub fn serialize_board(board: &CanonicalBoard, ctx: &ComposeContext<'_>) -> Comp
         .map(|e| render_tag(e.name, e.weight))
         .collect::<Vec<_>>()
         .join(", ");
-    let tokens = count_tag_sequence(ordered.iter().map(|e| e.name));
+    let tokens = count_tag_sequence(ordered.iter().map(|e| (e.name, e.axis)));
     let (negative, negative_tokens) = compose_negative(board, ctx);
     ComposeOutput {
         prompt,
