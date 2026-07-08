@@ -239,4 +239,45 @@ mod tests {
         let conn = db.open().unwrap();
         assert_eq!(version(&conn), "2");
     }
+
+    #[test]
+    fn 移行が後段で失敗しても先行文がロールバックされる() {
+        // v1 DB に loras_json 列だけを先に仕込むと MIGRATE_V2 の ALTER TABLE が
+        // duplicate column で失敗する — トランザクションにより先行の
+        // CREATE TABLE loras も取り消され、孤児テーブルが残らないこと
+        // (BEGIN IMMEDIATE〜COMMIT を外すとこのテストは FAIL する)
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE recipes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                   model TEXT NOT NULL, memo TEXT NOT NULL DEFAULT '', slots_json TEXT NOT NULL,
+                   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                   loras_json TEXT NOT NULL DEFAULT '[]');
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta(key, value) VALUES ('schema_version', '1');",
+            )
+            .unwrap();
+        }
+        assert!(UserDb::init(&path).is_err());
+        let conn = Connection::open(&path).unwrap();
+        // 先行の CREATE TABLE loras がロールバックされている(孤児が残らない)
+        let n: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='loras'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 0);
+        let version: String = conn
+            .query_row(
+                "SELECT value FROM meta WHERE key='schema_version'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(version, "1");
+    }
 }
