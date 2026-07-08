@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotBoard } from "../../src/components/SlotBoard";
 import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
@@ -104,6 +104,17 @@ describe("SlotBoard", () => {
     renderBoard();
     fireEvent.click(await screen.findByRole("button", { name: "school uniform を削除" }));
     expect(useSlotStore.getState().slots.attire).toHaveLength(0);
+  });
+
+  it("表情デザイナー起動ボタンはexpression軸のみに出る", async () => {
+    renderBoard();
+    const expressionSection = within(await screen.findByTestId("slot-expression"));
+    expect(
+      expressionSection.getByRole("button", { name: "🎭 表情デザイナー" }),
+    ).toBeInTheDocument();
+
+    const subjectSection = within(screen.getByTestId("slot-subject"));
+    expect(subjectSection.queryByRole("button", { name: "🎭 表情デザイナー" })).toBeNull();
   });
 
   it("上下ボタンで並び替えでき境界はdisabled", async () => {

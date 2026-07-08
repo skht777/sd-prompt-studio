@@ -4,6 +4,7 @@ import { slotSeedsOptions } from "../hooks/api/presets";
 import { useSlotStore } from "../stores/slotStore";
 import { EDITABLE_SLOTS } from "../types/slots";
 import type { SlotAxis } from "../types/slots";
+import { ExpressionDesigner } from "./ExpressionDesigner";
 import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
 
@@ -16,6 +17,7 @@ export function SlotBoard() {
   const moveUp = useSlotStore((s) => s.moveUp);
   const moveDown = useSlotStore((s) => s.moveDown);
   const seeds = useQuery(slotSeedsOptions());
+  const [designerOpen, setDesignerOpen] = useState(false);
 
   // シードチップのトグル。rating は単一選択(general と explicit の同居は矛盾するため)
   const toggleSeed = (axis: SlotAxis, name: string) => {
@@ -50,6 +52,17 @@ export function SlotBoard() {
           onMoveDown={moveDown}
           suggestions={suggestionsFor(axis)}
           onSuggestion={toggleSeed}
+          headerAction={
+            axis === "expression" ? (
+              <button
+                type="button"
+                onClick={() => setDesignerOpen(true)}
+                className="cursor-pointer text-xs text-accent hover:underline"
+              >
+                🎭 表情デザイナー
+              </button>
+            ) : undefined
+          }
         />
       ))}
       <QualitySection />
@@ -61,6 +74,7 @@ export function SlotBoard() {
         onMoveDown={moveDown}
       />
       <NegativeInput onAdd={(name) => addTag("negative", name)} />
+      {designerOpen && <ExpressionDesigner onClose={() => setDesignerOpen(false)} />}
     </div>
   );
 }
