@@ -55,7 +55,8 @@ cd pipeline && python3 build_catalog.py --mini --out /tmp/catalog-mini.sqlite
 npm run test:e2e
 
 # Docker
-docker compose up --build               # http://localhost:8000
+scripts/docker-up.sh                    # 推奨: ポート自動選択(8000→8100…)+data/権限回避+ヘルス待ち。down/logs サブコマンドあり
+docker compose up --build               # 素の起動 (http://localhost:8000)
 ```
 
 ## 外部資産(参照のみ・コピー元)
