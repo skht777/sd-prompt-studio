@@ -187,84 +187,97 @@ fn load_rule<P: DeserializeOwned + Default>(
     Ok((parsed.severity, parsed.params))
 }
 
+/// severity のみを持つルール(params なし)を読む
+fn load_meta(dir: &Path, file: &str) -> Result<Severity, RuleError> {
+    let (severity, EmptyParams {}) = load_rule(dir, file)?;
+    Ok(severity)
+}
+
+/// 矛盾ペア形式のルール(conflict / expression-incoherent で共用)を読む
+fn load_conflict(dir: &Path, file: &str) -> Result<ConflictRule, RuleError> {
+    let (severity, params): (_, ConflictParams) = load_rule(dir, file)?;
+    Ok(ConflictRule {
+        severity,
+        pairs: params
+            .pairs
+            .into_iter()
+            .map(|(a, b)| (norm(&a), norm(&b)))
+            .collect(),
+    })
+}
+
+fn load_dialect(dir: &Path, file: &str) -> Result<DialectRule, RuleError> {
+    let (severity, params): (_, DialectParams) = load_rule(dir, file)?;
+    Ok(DialectRule {
+        severity,
+        applies_to_arch: params.applies_to_arch,
+        markers: params.markers.iter().map(|m| norm(m)).collect(),
+    })
+}
+
+fn load_negative_form(dir: &Path, file: &str) -> Result<NegativeFormRule, RuleError> {
+    let (severity, params): (_, NegativeFormParams) = load_rule(dir, file)?;
+    Ok(NegativeFormRule {
+        severity,
+        replacements: params
+            .replacements
+            .into_iter()
+            .map(|(k, v)| (norm(&k), norm(&v)))
+            .collect(),
+    })
+}
+
+/// タグ数上限形式のルール(neg-overload / expression-overload で共用)を読む
+fn load_tag_count(dir: &Path, file: &str) -> Result<TagCountRule, RuleError> {
+    let (severity, params): (_, TagCountParams) = load_rule(dir, file)?;
+    Ok(TagCountRule {
+        severity,
+        max_tags: params.max_tags,
+    })
+}
+
+fn load_overweight(dir: &Path, file: &str) -> Result<OverweightRule, RuleError> {
+    let (severity, params): (_, OverweightParams) = load_rule(dir, file)?;
+    Ok(OverweightRule {
+        severity,
+        max_weight: params.max_weight,
+    })
+}
+
+fn load_quality_position(dir: &Path, file: &str) -> Result<QualityPositionRule, RuleError> {
+    let (severity, params): (_, QualityPositionParams) = load_rule(dir, file)?;
+    Ok(QualityPositionRule {
+        severity,
+        vocab: params.vocab.iter().map(|v| norm(v)).collect(),
+    })
+}
+
 impl RuleSet {
     pub fn load(rules_dir: &Path) -> Result<Self, RuleError> {
-        let (token_overflow, EmptyParams {}) = load_rule(rules_dir, "token-overflow.yaml")?;
-        let (quality_cut, EmptyParams {}) = load_rule(rules_dir, "quality-cut.yaml")?;
-        let (chunk_straddle, EmptyParams {}) = load_rule(rules_dir, "chunk-straddle.yaml")?;
-        let (unknown_tag, EmptyParams {}) = load_rule(rules_dir, "unknown-tag.yaml")?;
-        let (escape, EmptyParams {}) = load_rule(rules_dir, "escape.yaml")?;
-        let (conflict_sev, conflict): (_, ConflictParams) = load_rule(rules_dir, "conflict.yaml")?;
-        let (dialect_sev, dialect): (_, DialectParams) = load_rule(rules_dir, "dialect-mix.yaml")?;
-        let (nf_sev, nf): (_, NegativeFormParams) = load_rule(rules_dir, "negative-form.yaml")?;
-        let (overload_sev, overload): (_, TagCountParams) =
-            load_rule(rules_dir, "neg-overload.yaml")?;
-        let (ow_sev, ow): (_, OverweightParams) = load_rule(rules_dir, "overweight.yaml")?;
-        let (qp_sev, qp): (_, QualityPositionParams) =
-            load_rule(rules_dir, "quality-position.yaml")?;
-        let (expr_overload_sev, expr_overload): (_, TagCountParams) =
-            load_rule(rules_dir, "expression-overload.yaml")?;
-        let (expr_incoherent_sev, expr_incoherent): (_, ConflictParams) =
-            load_rule(rules_dir, "expression-incoherent.yaml")?;
         Ok(Self {
             token_overflow: RuleMeta {
-                severity: token_overflow,
+                severity: load_meta(rules_dir, "token-overflow.yaml")?,
             },
             quality_cut: RuleMeta {
-                severity: quality_cut,
+                severity: load_meta(rules_dir, "quality-cut.yaml")?,
             },
             chunk_straddle: RuleMeta {
-                severity: chunk_straddle,
+                severity: load_meta(rules_dir, "chunk-straddle.yaml")?,
             },
             unknown_tag: RuleMeta {
-                severity: unknown_tag,
+                severity: load_meta(rules_dir, "unknown-tag.yaml")?,
             },
-            escape: RuleMeta { severity: escape },
-            conflict: ConflictRule {
-                severity: conflict_sev,
-                pairs: conflict
-                    .pairs
-                    .into_iter()
-                    .map(|(a, b)| (norm(&a), norm(&b)))
-                    .collect(),
+            escape: RuleMeta {
+                severity: load_meta(rules_dir, "escape.yaml")?,
             },
-            dialect_mix: DialectRule {
-                severity: dialect_sev,
-                applies_to_arch: dialect.applies_to_arch,
-                markers: dialect.markers.iter().map(|m| norm(m)).collect(),
-            },
-            negative_form: NegativeFormRule {
-                severity: nf_sev,
-                replacements: nf
-                    .replacements
-                    .into_iter()
-                    .map(|(k, v)| (norm(&k), norm(&v)))
-                    .collect(),
-            },
-            neg_overload: TagCountRule {
-                severity: overload_sev,
-                max_tags: overload.max_tags,
-            },
-            overweight: OverweightRule {
-                severity: ow_sev,
-                max_weight: ow.max_weight,
-            },
-            quality_position: QualityPositionRule {
-                severity: qp_sev,
-                vocab: qp.vocab.iter().map(|v| norm(v)).collect(),
-            },
-            expression_overload: TagCountRule {
-                severity: expr_overload_sev,
-                max_tags: expr_overload.max_tags,
-            },
-            expression_incoherent: ConflictRule {
-                severity: expr_incoherent_sev,
-                pairs: expr_incoherent
-                    .pairs
-                    .into_iter()
-                    .map(|(a, b)| (norm(&a), norm(&b)))
-                    .collect(),
-            },
+            conflict: load_conflict(rules_dir, "conflict.yaml")?,
+            dialect_mix: load_dialect(rules_dir, "dialect-mix.yaml")?,
+            negative_form: load_negative_form(rules_dir, "negative-form.yaml")?,
+            neg_overload: load_tag_count(rules_dir, "neg-overload.yaml")?,
+            overweight: load_overweight(rules_dir, "overweight.yaml")?,
+            quality_position: load_quality_position(rules_dir, "quality-position.yaml")?,
+            expression_overload: load_tag_count(rules_dir, "expression-overload.yaml")?,
+            expression_incoherent: load_conflict(rules_dir, "expression-incoherent.yaml")?,
         })
     }
 }
