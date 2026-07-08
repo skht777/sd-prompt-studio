@@ -11,7 +11,7 @@ test("表情デザイナーでプリセットを適用すると表情スロッ�
 
   // 感情で絞り込み → プリセット選択 → 構成中タグに反映
   await dialog.getByRole("button", { name: "喜", exact: true }).click();
-  await dialog.getByRole("button", { name: /^喜び/ }).click();
+  await dialog.getByRole("button", { name: /^喜び/u }).click();
   await expect(dialog.getByTestId("designer-tags")).toContainText("smile");
 
   await dialog.getByRole("button", { name: "表情スロットに適用" }).click();
