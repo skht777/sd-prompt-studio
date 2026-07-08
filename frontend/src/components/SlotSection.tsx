@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { SLOT_LABELS } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
 import { WeightPopover } from "./WeightPopover";
