@@ -9,8 +9,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// `slot_order` が必ず含むべきコンテンツ軸(spec-product §2.1 の subject〜style。
-/// other/negative/quality は `slot_order` の必須対象外)
+/// `slot_order` が必ず含むべきコンテンツ軸(spec-product §2.1 の subject〜style)。
+/// quality のみ任意で許容(直列化では無視)。other/negative を含む未知の軸は
+/// `UnknownSlotAxis` の起動エラーになる(M2b の値域検証)
 pub const REQUIRED_SLOT_AXES: [&str; 12] = [
     "subject",
     "character",

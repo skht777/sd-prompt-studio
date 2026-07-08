@@ -924,4 +924,24 @@ mod tests {
             assert!(w.message.contains("31"), "message: {}", w.message);
         }
     }
+
+    #[test]
+    fn quality_cutは品質先頭が75ちょうどでも発火する() {
+        let b = board(&[("expression", "smile", None)]);
+        // per_tag = [smile, masterpiece, best quality]。品質先頭 = 75 ちょうど
+        let out = synthetic_output(&b, &[75, 2, 2]);
+        let warnings = validate(&b, &out, &vctx(Profile::A1111));
+        assert!(rules_of(&warnings).contains(&"quality-cut"));
+    }
+
+    #[test]
+    fn unknown_tagは同一未知タグを1回だけ報告する() {
+        let b = board(&[
+            ("appearance", "nonexistent tag", None),
+            ("style", "nonexistent tag", None),
+        ]);
+        let warnings = validate(&b, &real_output(&b), &vctx(Profile::A1111));
+        let count = warnings.iter().filter(|w| w.rule == "unknown-tag").count();
+        assert_eq!(count, 1);
+    }
 }
