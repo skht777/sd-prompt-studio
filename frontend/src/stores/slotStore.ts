@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { LoraRef } from "../types/loras";
 import { SLOT_AXES, isSlotAxis } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
 import type { AutoFix, OutputProfile } from "../types/validate";
@@ -19,6 +20,8 @@ interface SlotState {
   dismissWarning: (key: string) => void;
   setSlots: (incoming: Partial<Record<SlotAxis, SlotTag[]>>) => void;
   applyFix: (fix: AutoFix) => void;
+  loras: LoraRef[];
+  setLoras: (loras: LoraRef[]) => void;
   recipeId: number | null;
   recipeName: string | null;
   recipeMemo: string;
@@ -27,9 +30,13 @@ interface SlotState {
   resetRecipeMeta: () => void;
 }
 
-// dirty 判定用スナップショット(保存対象 = モデル+スロットのみ。profile 等の UI 状態は含めない)
-export function recipeSnapshot(modelId: string | null, slots: Record<SlotAxis, SlotTag[]>): string {
-  return JSON.stringify({ modelId, slots });
+// dirty 判定用スナップショット(保存対象 = モデル+スロット+LoRA。profile 等の UI 状態は含めない)
+export function recipeSnapshot(
+  modelId: string | null,
+  slots: Record<SlotAxis, SlotTag[]>,
+  loras: LoraRef[],
+): string {
+  return JSON.stringify({ modelId, slots, loras });
 }
 
 // 1.0 は「重みなし」と同義のため undefined に丸める(直列化の素通しと表示の一貫性)
@@ -139,6 +146,8 @@ export const useSlotStore = create<SlotState>((set) => ({
       }
       return { slots };
     }),
+  loras: [],
+  setLoras: (loras) => set({ loras }),
   recipeId: null,
   recipeName: null,
   // 開いているレシピの memo(保存モーダルの初期値。上書き保存で memo を消さないための保持)
@@ -149,7 +158,7 @@ export const useSlotStore = create<SlotState>((set) => ({
       recipeId: id,
       recipeName: name,
       recipeMemo: memo,
-      savedSnapshot: recipeSnapshot(s.modelId, s.slots),
+      savedSnapshot: recipeSnapshot(s.modelId, s.slots, s.loras),
     })),
   // インポート取り込みは「別のプロンプトを取り込む」操作のため、開いていたレシピへの
   // 上書き事故を防ぐ目的でレシピメタを新規扱いにリセットする

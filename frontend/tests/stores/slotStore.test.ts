@@ -8,6 +8,7 @@ describe("slotStore", () => {
       modelId: null,
       profile: "a1111",
       dismissed: [],
+      loras: [],
       recipeId: null,
       recipeName: null,
       savedSnapshot: null,
@@ -147,18 +148,35 @@ describe("slotStore", () => {
     useSlotStore.setState({ modelId: "noobai-xl-vpred" });
     useSlotStore.getState().addTag("expression", "smile");
     const s1 = useSlotStore.getState();
-    expect(recipeSnapshot(s1.modelId, s1.slots)).not.toBe(s1.savedSnapshot);
+    expect(recipeSnapshot(s1.modelId, s1.slots, s1.loras)).not.toBe(s1.savedSnapshot);
 
     useSlotStore.getState().markSaved(1, "学園もの", "大事なメモ");
     const s2 = useSlotStore.getState();
     expect(s2.recipeId).toBe(1);
     expect(s2.recipeName).toBe("学園もの");
     expect(s2.recipeMemo).toBe("大事なメモ");
-    expect(recipeSnapshot(s2.modelId, s2.slots)).toBe(s2.savedSnapshot);
+    expect(recipeSnapshot(s2.modelId, s2.slots, s2.loras)).toBe(s2.savedSnapshot);
 
     // 変更すると snapshot と一致しなくなる(= dirty)
     useSlotStore.getState().addTag("expression", "blush");
     const s3 = useSlotStore.getState();
-    expect(recipeSnapshot(s3.modelId, s3.slots)).not.toBe(s3.savedSnapshot);
+    expect(recipeSnapshot(s3.modelId, s3.slots, s3.loras)).not.toBe(s3.savedSnapshot);
+  });
+
+  it("setLorasでLoRA参照列を反映する", () => {
+    const loras = [{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }];
+    useSlotStore.getState().setLoras(loras);
+    expect(useSlotStore.getState().loras).toEqual(loras);
+  });
+
+  it("markSaved後にsetLorasするとdirtyになる", () => {
+    useSlotStore.setState({ modelId: "noobai-xl-vpred" });
+    useSlotStore.getState().markSaved(1, "学園もの", "");
+    const s1 = useSlotStore.getState();
+    expect(recipeSnapshot(s1.modelId, s1.slots, s1.loras)).toBe(s1.savedSnapshot);
+
+    useSlotStore.getState().setLoras([{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }]);
+    const s2 = useSlotStore.getState();
+    expect(recipeSnapshot(s2.modelId, s2.slots, s2.loras)).not.toBe(s2.savedSnapshot);
   });
 });

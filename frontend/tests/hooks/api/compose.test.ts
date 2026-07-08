@@ -20,15 +20,25 @@ describe("toComposePayload", () => {
 });
 
 describe("composeOptions", () => {
-  it("モデル未選択または空payloadのときはクエリを無効化する", () => {
-    expect(composeOptions(null, { expression: [{ name: "smile" }] }, "a1111").enabled).toBe(false);
-    expect(composeOptions("noobai-xl-vpred", {}, "a1111").enabled).toBe(false);
+  it("モデル未選択かつloras空またはpayload空loras空のときはクエリを無効化する", () => {
+    expect(composeOptions(null, { expression: [{ name: "smile" }] }, "a1111", []).enabled).toBe(
+      false,
+    );
+    expect(composeOptions("noobai-xl-vpred", {}, "a1111", []).enabled).toBe(false);
     expect(
-      composeOptions("noobai-xl-vpred", { expression: [{ name: "smile" }] }, "a1111").enabled,
+      composeOptions("noobai-xl-vpred", { expression: [{ name: "smile" }] }, "a1111", []).enabled,
     ).toBe(true);
   });
 
-  it("リクエストボディにprofileを載せる", async () => {
+  it("LoRAのみ(スロット空)でもクエリを有効化する", () => {
+    expect(
+      composeOptions("noobai-xl-vpred", {}, "a1111", [
+        { name: "my_lora", model_weight: 0.8, clip_weight: 0.7 },
+      ]).enabled,
+    ).toBe(true);
+  });
+
+  it("リクエストボディにprofileとlorasを載せる", async () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve({
         ok: true,
@@ -39,6 +49,7 @@ describe("composeOptions", () => {
             tokens: { total: 0, per_tag: [], chunks: [] },
             negative_tokens: { total: 0, chunks: [] },
             warnings: [],
+            lora_suffix: "",
           }),
       }),
     );
@@ -46,12 +57,18 @@ describe("composeOptions", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     const payload = { expression: [{ name: "smile" }] };
-    await client.fetchQuery(composeOptions("noobai-xl-vpred", payload, "truncate"));
+    const loras = [{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }];
+    await client.fetchQuery(composeOptions("noobai-xl-vpred", payload, "truncate", loras));
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/compose",
       expect.objectContaining({
-        body: JSON.stringify({ model: "noobai-xl-vpred", profile: "truncate", slots: payload }),
+        body: JSON.stringify({
+          model: "noobai-xl-vpred",
+          profile: "truncate",
+          slots: payload,
+          loras,
+        }),
       }),
     );
     vi.unstubAllGlobals();

@@ -10,6 +10,7 @@ const SAVED_RECIPE = {
   model: "noobai-xl-vpred",
   memo: "",
   slots: { expression: [{ name: "smile" }] },
+  loras: [],
   created_at: "2026-07-08T00:00:00Z",
   updated_at: "2026-07-08T00:00:00Z",
 };
@@ -28,6 +29,7 @@ describe("RecipeControls", () => {
     useSlotStore.setState({
       slots: emptySlots(),
       modelId: "noobai-xl-vpred",
+      loras: [],
       recipeId: null,
       recipeName: null,
       recipeMemo: "",
@@ -39,6 +41,12 @@ describe("RecipeControls", () => {
     useSlotStore.getState().addTag("expression", "smile");
     renderControls();
     expect(screen.getByTestId("recipe-name")).toHaveTextContent("無題");
+    expect(screen.getByTitle("未保存の変更")).toBeInTheDocument();
+  });
+
+  it("LoRAのみの新規ボードでも未保存インジケータを出す", () => {
+    useSlotStore.getState().setLoras([{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }]);
+    renderControls();
     expect(screen.getByTitle("未保存の変更")).toBeInTheDocument();
   });
 
@@ -63,6 +71,25 @@ describe("RecipeControls", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(body.slots).toEqual({ expression: [{ name: "smile" }] });
     expect(String(fetchMock.mock.calls[0][0])).toBe("/api/recipes");
+  });
+
+  it("保存bodyにlorasが含まれる", async () => {
+    const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve(SAVED_RECIPE) }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useSlotStore.getState().setLoras([{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }]);
+    renderControls();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    fireEvent.change(screen.getByLabelText("レシピ名"), { target: { value: "学園もの" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.loras).toEqual([{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }]);
   });
 
   it("開いているレシピがあればPUTで上書きする", async () => {

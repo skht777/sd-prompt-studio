@@ -11,14 +11,15 @@ const COMPOSE_RESULT = {
   tokens: {
     total: 6,
     per_tag: [
-      { tag: "smile", count: 1 },
-      { tag: "school uniform", count: 3 },
-      { tag: "masterpiece", count: 2 },
+      { tag: "smile", axis: "expression", count: 1 },
+      { tag: "school uniform", axis: "attire", count: 3 },
+      { tag: "masterpiece", axis: "quality", count: 2 },
     ],
     chunks: [6],
   },
   negative_tokens: { total: 4, chunks: [4] },
   warnings: [],
+  lora_suffix: "",
 };
 
 const MODEL_PRESETS_RESPONSE = [
@@ -96,6 +97,7 @@ describe("PreviewPane", () => {
       modelId: "noobai-xl-vpred",
       dismissed: [],
       profile: "a1111",
+      loras: [],
     });
   });
 
@@ -262,7 +264,7 @@ describe("PreviewPane", () => {
     useSlotStore.getState().addTag("expression", "smile");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const payload = toComposePayload(useSlotStore.getState().slots);
-    client.setQueryData(["compose", "noobai-xl-vpred", "a1111", payload], {
+    client.setQueryData(["compose", "noobai-xl-vpred", "a1111", payload, []], {
       ...COMPOSE_RESULT,
       warnings: [
         {

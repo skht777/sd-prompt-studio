@@ -34,9 +34,10 @@ export function PreviewPane() {
   const slots = useSlotStore((s) => s.slots);
   const modelId = useSlotStore((s) => s.modelId);
   const profile = useSlotStore((s) => s.profile);
+  const loras = useSlotStore((s) => s.loras);
   const payload = useMemo(() => toComposePayload(slots), [slots]);
   const debouncedPayload = useDebouncedValue(payload, 300);
-  const compose = useQuery(composeOptions(modelId, debouncedPayload, profile));
+  const compose = useQuery(composeOptions(modelId, debouncedPayload, profile, loras));
   const presets = useQuery(modelPresetsOptions());
   const preset = presets.data?.find((p) => p.id === modelId);
   const [positiveCopy, setPositiveCopy] = useState<CopyState>("idle");
