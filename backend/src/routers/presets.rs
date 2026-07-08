@@ -11,6 +11,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/presets/models", get(models))
         .route("/seeds/slots", get(slot_seeds))
+        .route("/seeds/expressions", get(expression_seeds))
 }
 
 /// GET /api/presets/models — プリセット一覧(ファイル名昇順。先頭が UI の既定選択)
@@ -21,6 +22,19 @@ async fn models(State(state): State<AppState>) -> impl IntoResponse {
 /// GET /api/seeds/slots — subject/rating の静的シード
 async fn slot_seeds(State(state): State<AppState>) -> impl IntoResponse {
     Json(state.slot_seeds.as_ref().clone())
+}
+
+/// GET /api/seeds/expressions — 表情辞書 + デザイナー用ガード閾値(RuleSet から同梱 = 単一ソース)
+async fn expression_seeds(State(state): State<AppState>) -> impl IntoResponse {
+    Json(serde_json::json!({
+        "presets": state.expressions.presets,
+        "groups": state.expressions.groups,
+        "links": state.expressions.links,
+        "guards": {
+            "max_tags": state.rules.expression_overload.max_tags,
+            "incoherent_pairs": state.rules.expression_incoherent.pairs,
+        },
+    }))
 }
 
 #[cfg(test)]
@@ -73,5 +87,20 @@ mod tests {
                 .iter()
                 .any(|v| v == "1girl")
         );
+    }
+
+    #[tokio::test]
+    async fn 表情辞書をガード閾値込みで返す() {
+        let (status, json) = get_json("/api/seeds/expressions").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["presets"].as_array().unwrap().len(), 26);
+        assert_eq!(json["guards"]["max_tags"], 5);
+        assert!(
+            !json["guards"]["incoherent_pairs"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(json["groups"][0]["id"], "eyebrows");
     }
 }

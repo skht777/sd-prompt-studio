@@ -45,6 +45,8 @@ pub enum PresetError {
     UnknownSlotAxis { file: String, axis: String },
     #[error("プリセットが1つもありません: {0}")]
     Empty(String),
+    #[error("{file} の値が不正: {detail}")]
+    InvalidValue { file: String, detail: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::services::catalog::{Catalog, TagVocabulary};
+use crate::services::expressions::ExpressionSeeds;
 use crate::services::presets::{PresetRegistry, SlotSeeds};
 use crate::services::rules::RuleSet;
 use crate::services::user_db::UserDb;
@@ -14,6 +15,8 @@ pub struct AppState {
     pub catalog: Catalog,
     pub presets: Arc<PresetRegistry>,
     pub slot_seeds: Arc<SlotSeeds>,
+    /// 表情辞書(seeds/expressions/*.yaml。表情デザイナー用の配信 API が参照する)
+    pub expressions: Arc<ExpressionSeeds>,
     /// aliases 全対(antecedent → consequent)。catalog 不在時は空マップで縮退
     pub aliases: Arc<HashMap<String, String>>,
     /// catalog の全タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退
