@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::routers::support::error_response;
 use crate::services::compose::{
-    ComposeContext, ComposeError, ComposeOutput, SlotTagIn, canonicalize, serialize_board,
+    ComposeContext, ComposeError, ComposeOutput, LoraIn, SlotTagIn, canonicalize, lora_suffix,
+    serialize_board,
 };
 use crate::services::validate::{Profile, ValidateContext, Warning, validate};
 use crate::state::AppState;
@@ -27,6 +28,9 @@ struct ComposeRequest {
     #[serde(default)]
     profile: Option<String>,
     slots: HashMap<String, Vec<SlotTagIn>>,
+    /// `LoRA` 参照列(省略可。プロンプト本文・トークン計数とは独立の別レーン — M3 設計 §7)
+    #[serde(default)]
+    loras: Vec<LoraIn>,
 }
 
 #[derive(Serialize)]
@@ -34,6 +38,8 @@ struct ComposeResponse {
     #[serde(flatten)]
     output: ComposeOutput,
     warnings: Vec<Warning>,
+    /// `LoRA` 参照列を A1111 記法へ直列化したもの(ルーター層で付加。空なら ""。トークン計数外)
+    lora_suffix: String,
 }
 
 /// POST /api/compose — プリセット駆動でスロット構造を直列化し、検証結果を warnings に載せる
@@ -84,9 +90,16 @@ async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) 
             seeds: &state.slot_seeds,
             styles: &state.styles,
             profile,
+            loras: &req.loras,
         },
     );
-    Json(ComposeResponse { output, warnings }).into_response()
+    let lora_suffix = lora_suffix(&req.loras);
+    Json(ComposeResponse {
+        output,
+        warnings,
+        lora_suffix,
+    })
+    .into_response()
 }
 
 #[cfg(test)]
@@ -247,5 +260,54 @@ mod tests {
         // targets はリクエスト時の表記(source)
         assert_eq!(w["targets"][0]["tag"], "score_9");
         assert_eq!(w["fix"]["action"], "remove_tags");
+    }
+
+    #[tokio::test]
+    async fn lorasを渡すとlora_suffixがA1111記法で返る() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {},
+                "loras": [{"name": "HS-Rhapsodic", "model_weight": 0.7, "clip_weight": 0.4}]
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["lora_suffix"], "<lora:HS-Rhapsodic:0.7:0.4>");
+    }
+
+    #[tokio::test]
+    async fn loras省略時はlora_suffixが空文字になる() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({"model": "noobai-xl-vpred", "slots": {}}),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["lora_suffix"], "");
+    }
+
+    #[tokio::test]
+    async fn loras合計が上限超過だとlora_overload警告が返る() {
+        let (status, json) = post_json(
+            "/api/compose",
+            serde_json::json!({
+                "model": "noobai-xl-vpred",
+                "slots": {},
+                "loras": [
+                    {"name": "a", "model_weight": 0.8, "clip_weight": 0.5},
+                    {"name": "b", "model_weight": 0.8, "clip_weight": 0.5}
+                ]
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let warnings = json["warnings"].as_array().unwrap();
+        let hit = warnings.iter().find(|w| w["rule"] == "lora-overload");
+        assert!(hit.is_some(), "lora-overload が返ること: {warnings:?}");
     }
 }

@@ -10,14 +10,15 @@
 use serde::Serialize;
 
 use crate::services::catalog::TagVocabulary;
-use crate::services::compose::{CanonicalBoard, ComposeOutput};
+use crate::services::compose::{CanonicalBoard, ComposeOutput, LoraIn};
 use crate::services::presets::{ModelPreset, SlotSeeds};
 use crate::services::rules::{RuleSet, Severity};
 use crate::services::styles::StyleSeeds;
 use crate::services::validate_checks::{
     check_chunk_straddle, check_conflict, check_dialect_mix, check_expression_incoherent,
-    check_expression_overload, check_neg_overload, check_negative_form, check_overweight,
-    check_quality_cut, check_quality_position, check_token_overflow, check_unknown_tag,
+    check_expression_overload, check_lora_overload, check_neg_overload, check_negative_form,
+    check_overweight, check_quality_cut, check_quality_position, check_token_overflow,
+    check_unknown_tag,
 };
 
 /// 出力先プロファイル(spec-product §2.4)。a1111 / comfyui はチャンク連結系、truncate は切り捨て系
@@ -91,6 +92,7 @@ pub struct ValidateContext<'a> {
     pub seeds: &'a SlotSeeds,
     pub styles: &'a StyleSeeds,
     pub profile: Profile,
+    pub loras: &'a [LoraIn],
 }
 
 /// 全ルールを評価して警告リストを返す
@@ -110,6 +112,7 @@ pub fn validate(
     check_expression_incoherent(board, ctx, &mut warnings);
     check_overweight(board, ctx, &mut warnings);
     check_neg_overload(board, ctx, &mut warnings);
+    check_lora_overload(ctx, &mut warnings);
     check_token_overflow(output, ctx, &mut warnings);
     check_quality_cut(board, output, ctx, &mut warnings);
     check_chunk_straddle(board, output, ctx, &mut warnings);
@@ -135,7 +138,7 @@ mod tests {
     use rstest::rstest;
 
     use crate::services::compose::{
-        ComposeContext, ComposeOutput, SlotTagIn, canonicalize, serialize_board,
+        ComposeContext, ComposeOutput, LoraIn, SlotTagIn, canonicalize, serialize_board,
     };
     use crate::services::presets::{GenParams, ModelPreset, QualityPosition, SlotSeeds};
     use crate::services::rules::RuleSet;
@@ -227,6 +230,7 @@ mod tests {
             seeds: &SEEDS,
             styles: &STYLES,
             profile,
+            loras: &[],
         }
     }
 
@@ -582,6 +586,42 @@ mod tests {
         if fires {
             let w = warnings.iter().find(|w| w.rule == "neg-overload").unwrap();
             assert!(w.message.contains("31"), "message: {}", w.message);
+        }
+    }
+
+    fn lora(name: &str, model_weight: f64, clip_weight: f64) -> LoraIn {
+        LoraIn {
+            name: name.to_string(),
+            model_weight,
+            clip_weight,
+        }
+    }
+
+    #[rstest]
+    #[case::正例_1_6で発火(&[0.8, 0.8], true)]
+    #[case::負例_1_5ちょうどは発火しない(&[0.7, 0.8], false)]
+    #[case::負例_lorasが空は発火しない(&[], false)]
+    fn lora_overloadはmodel側strength合計の超過を検出する(
+        #[case] weights: &[f64],
+        #[case] fires: bool,
+    ) {
+        let loras: Vec<LoraIn> = weights
+            .iter()
+            .enumerate()
+            .map(|(i, w)| lora(&format!("lora{i}"), *w, 0.5))
+            .collect();
+        let b = board(&[("expression", "smile", None)]);
+        let ctx = ValidateContext {
+            loras: &loras,
+            ..vctx(Profile::A1111)
+        };
+        let warnings = validate(&b, &real_output(&b), &ctx);
+        assert_eq!(rules_of(&warnings).contains(&"lora-overload"), fires);
+        if fires {
+            let w = warnings.iter().find(|w| w.rule == "lora-overload").unwrap();
+            assert_eq!(w.severity, Severity::Warning);
+            assert!(w.targets.is_empty());
+            assert!(w.fix.is_none());
         }
     }
 

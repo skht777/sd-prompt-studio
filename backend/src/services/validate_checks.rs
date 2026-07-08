@@ -461,3 +461,21 @@ pub(crate) fn check_neg_overload(
         fix: None,
     });
 }
+
+// lora-overload: LoRA の model 側 strength 合計が上限超過(Deep Fried — M3 設計 §7)
+pub(crate) fn check_lora_overload(ctx: &ValidateContext<'_>, out: &mut Vec<Warning>) {
+    let total: f64 = ctx.loras.iter().map(|l| l.model_weight).sum();
+    let max = ctx.rules.lora_overload.max_total;
+    if total <= max + 1e-9 {
+        return;
+    }
+    out.push(Warning {
+        rule: "lora-overload".to_string(),
+        severity: ctx.rules.lora_overload.severity,
+        message: format!(
+            "LoRA の strength 合計 {total:.2} が {max} を超えています(Deep Fried の恐れ)"
+        ),
+        targets: vec![],
+        fix: None,
+    });
+}

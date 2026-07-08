@@ -38,9 +38,17 @@ async fn expression_seeds(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
-/// GET /api/seeds/styles — 画風デザイナー用の静的シード(media/year/効き予測バッジ閾値)
+/// GET /api/seeds/styles — 画風デザイナー用の静的シード + `LoRA` 合計上限(RuleSet から同梱 = 単一ソース)
 async fn style_seeds(State(state): State<AppState>) -> impl IntoResponse {
-    Json(state.styles.as_ref().clone())
+    let styles = state.styles.as_ref();
+    Json(serde_json::json!({
+        "media": styles.media,
+        "year": styles.year,
+        "bands": styles.bands,
+        "guards": {
+            "lora_max_total": state.rules.lora_overload.max_total,
+        },
+    }))
 }
 
 #[cfg(test)]
@@ -123,5 +131,6 @@ mod tests {
                 .any(|v| v == "very awa")
         );
         assert_eq!(json["bands"]["strong"], 500);
+        assert_eq!(json["guards"]["lora_max_total"], 1.5);
     }
 }

@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// `RuleSet` が要求する全ファイル(欠落は起動エラー)
-pub const RULE_FILES: [&str; 13] = [
+pub const RULE_FILES: [&str; 14] = [
     "token-overflow.yaml",
     "quality-cut.yaml",
     "chunk-straddle.yaml",
@@ -26,6 +26,7 @@ pub const RULE_FILES: [&str; 13] = [
     "escape.yaml",
     "expression-overload.yaml",
     "expression-incoherent.yaml",
+    "lora-overload.yaml",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -97,7 +98,14 @@ pub struct QualityPositionRule {
     pub vocab: Vec<String>,
 }
 
-/// 全 13 ルールの設定(起動時ロード済み)
+/// 重み合計の上限ルール(`LoRA` の model 側 strength 合計等。M3b 設計 §7)
+#[derive(Debug, Clone)]
+pub struct WeightSumRule {
+    pub severity: Severity,
+    pub max_total: f64,
+}
+
+/// 全 14 ルールの設定(起動時ロード済み)
 #[derive(Debug, Clone)]
 pub struct RuleSet {
     pub token_overflow: RuleMeta,
@@ -113,6 +121,7 @@ pub struct RuleSet {
     pub quality_position: QualityPositionRule,
     pub expression_overload: TagCountRule,
     pub expression_incoherent: ConflictRule,
+    pub lora_overload: WeightSumRule,
 }
 
 /// YAML の共通枠 {rule, severity, params}
@@ -156,6 +165,11 @@ struct OverweightParams {
 #[derive(Default, Deserialize)]
 struct QualityPositionParams {
     vocab: Vec<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct WeightSumParams {
+    max_total: f64,
 }
 
 /// 辞書値を検索側の正準形へ揃える(underscore・大文字・全角の混入を吸収)。
@@ -252,6 +266,14 @@ fn load_quality_position(dir: &Path, file: &str) -> Result<QualityPositionRule, 
     })
 }
 
+fn load_weight_sum(dir: &Path, file: &str) -> Result<WeightSumRule, RuleError> {
+    let (severity, params): (_, WeightSumParams) = load_rule(dir, file)?;
+    Ok(WeightSumRule {
+        severity,
+        max_total: params.max_total,
+    })
+}
+
 impl RuleSet {
     pub fn load(rules_dir: &Path) -> Result<Self, RuleError> {
         Ok(Self {
@@ -278,6 +300,7 @@ impl RuleSet {
             quality_position: load_quality_position(rules_dir, "quality-position.yaml")?,
             expression_overload: load_tag_count(rules_dir, "expression-overload.yaml")?,
             expression_incoherent: load_conflict(rules_dir, "expression-incoherent.yaml")?,
+            lora_overload: load_weight_sum(rules_dir, "lora-overload.yaml")?,
         })
     }
 }
@@ -294,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn 実seedsの13ルールをロードできる() {
+    fn 実seedsの14ルールをロードできる() {
         let rules = RuleSet::load(&rules_dir()).unwrap();
         assert_eq!(rules.dialect_mix.severity, Severity::Error);
         assert!(rules.dialect_mix.markers.contains(&"score 9".to_string()));
@@ -327,6 +350,7 @@ mod tests {
                 .pairs
                 .contains(&("wide-eyed".to_string(), ":d".to_string()))
         );
+        assert!((rules.lora_overload.max_total - 1.5).abs() < 1e-9);
     }
 
     #[test]

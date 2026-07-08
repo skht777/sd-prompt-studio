@@ -1,0 +1,5 @@
+# LoRA の model 側 strength 合計 > 1.5 は Deep Fried の恐れ(知見 §7.1。M3 設計 §7)
+rule: lora-overload
+severity: warning
+params:
+  max_total: 1.5

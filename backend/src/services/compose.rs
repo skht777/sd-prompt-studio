@@ -288,6 +288,35 @@ fn render_tag(name: &str, weight: Option<f64>) -> String {
     }
 }
 
+/// `LoRA` 参照列を A1111 記法へ直列化する(`<lora:name:model:clip>` を空白連結)。
+/// プロンプト本文・トークン計数とは独立の別レーン(M3 設計 §7)
+#[must_use]
+pub fn lora_suffix(loras: &[LoraIn]) -> String {
+    loras
+        .iter()
+        .map(|l| {
+            format!(
+                "<lora:{}:{}:{}>",
+                l.name,
+                format_lora_weight(l.model_weight),
+                format_lora_weight(l.clip_weight)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `LoRA` の重み表示(常時表示。最大2桁・末尾0除去 — `format_weight` と同じ整形規則)
+fn format_lora_weight(w: f64) -> String {
+    let s = format!("{w:.2}");
+    let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+    if trimmed.is_empty() {
+        "0".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod tests {
@@ -662,5 +691,37 @@ mod tests {
         let out = serialize_board(&board, &ctx);
         let per: Vec<&str> = out.tokens.per_tag.iter().map(|p| p.tag.as_str()).collect();
         assert_eq!(names, per);
+    }
+
+    fn lora(name: &str, model_weight: f64, clip_weight: f64) -> LoraIn {
+        LoraIn {
+            name: name.to_string(),
+            model_weight,
+            clip_weight,
+        }
+    }
+
+    #[test]
+    fn lora_suffixはA1111記法へ直列化する() {
+        let out = lora_suffix(&[lora("HS-Rhapsodic", 0.7, 0.4)]);
+        assert_eq!(out, "<lora:HS-Rhapsodic:0.7:0.4>");
+    }
+
+    #[test]
+    fn lora_suffixは複数件を空白連結する() {
+        let out = lora_suffix(&[lora("a", 0.7, 0.4), lora("b", 0.5, 0.5)]);
+        assert_eq!(out, "<lora:a:0.7:0.4> <lora:b:0.5:0.5>");
+    }
+
+    #[test]
+    fn lora_suffixは空配列で空文字を返す() {
+        assert_eq!(lora_suffix(&[]), "");
+    }
+
+    #[test]
+    fn lora_suffixは重み1_0でも常時表示する() {
+        // format_weight と異なり、1.0 も省略しない(常時表示)
+        let out = lora_suffix(&[lora("x", 1.0, 1.0)]);
+        assert_eq!(out, "<lora:x:1:1>");
     }
 }

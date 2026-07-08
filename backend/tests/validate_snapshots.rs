@@ -75,6 +75,7 @@ fn 代表問題ボードの警告スナップショット() {
             seeds: &slot_seeds,
             styles: &style_seeds,
             profile: Profile::A1111,
+            loras: &[],
         },
     );
     insta::assert_json_snapshot!("problem-board-warnings", warnings);
