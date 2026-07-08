@@ -136,7 +136,7 @@ knowledge の知見(七情ベース 22 プリセット、Danbooru 正準タグ�
 - **強度スライダー**: 重み 0.5〜0.8 で「程度」を表現(`(smile:0.5)`=微笑み)する UI
 - **連動ルールのガイド**: 「口は笑うが目が無表情」を防ぐため、smile 選択時に `smiling eyes, raised cheeks` 等の連動候補を提示。開目+開口の破綻しやすい組み合わせは警告
 - **タグ数ガード**: 表情タグ 5 個超で「平均化して逆効果」警告
-- **ハイライト分離**: 目のサイズ系と catchlight 系(`glossy eyes, eye reflection`)を別グループ管理
+- **ハイライト分離**: 目のサイズ系と catchlight 系(`gradient eyes, eye reflection`)を別グループ管理
 
 ### 3.3 画風デザイナー(MVP)
 
