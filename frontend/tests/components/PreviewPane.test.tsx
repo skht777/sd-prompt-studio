@@ -257,6 +257,52 @@ describe("PreviewPane", () => {
     expect(await screen.findByTestId("warning-list")).toHaveTextContent("矛盾する可能性");
   });
 
+  it("compose結果のper_tagでバジェットバーのセグメントを描画する", async () => {
+    stubApi();
+    useSlotStore.getState().addTag("expression", "smile");
+    useSlotStore.getState().addTag("attire", "school uniform");
+    renderPane();
+
+    await screen.findByText("smile, school uniform, masterpiece");
+    const bar = screen.getByTestId("budget-bar");
+    expect(bar.querySelector(".flex")?.children).toHaveLength(3);
+  });
+
+  it("lora_suffixがあるときLoRA行を表示しLoRA込みでコピーする", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse({ ...COMPOSE_RESULT, lora_suffix: "<lora:foo:0.8>" });
+        }
+        if (url.includes("/api/presets/models")) {
+          return jsonResponse(MODEL_PRESETS_RESPONSE);
+        }
+        return jsonResponse({});
+      }),
+    );
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    expect(await screen.findByTestId("lora-suffix")).toHaveTextContent("<lora:foo:0.8>");
+
+    fireEvent.click(screen.getByRole("button", { name: "LoRA 込みでコピー" }));
+
+    expect(writeText).toHaveBeenCalledWith("smile, school uniform, masterpiece <lora:foo:0.8>");
+  });
+
+  it("lora_suffixが空文字ならLoRA節を表示しない", async () => {
+    stubApi();
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    await screen.findByText("smile, school uniform, masterpiece");
+    expect(screen.queryByTestId("lora-suffix")).toBeNull();
+  });
+
   it("isStale中は前回結果にwarningsがあっても警告リストを表示しない", async () => {
     // compose が pending のまま戻らない状況(モデル切替直後など)を再現しつつ、
     // 直前に warnings 付き結果がキャッシュされていても isStale 中は出さないことを確認する回帰テスト
