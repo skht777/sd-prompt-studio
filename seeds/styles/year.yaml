@@ -1,0 +1,9 @@
+# 年代タグ(M3 設計 §6)。Danbooru タグではなく Illustrious/NoobAI の学習メタタグのため
+# カタログに存在しない — validate_seeds の突合対象外・unknown-tag の免除対象(rating と同じ扱い)
+tags:
+  - newest
+  - recent
+  - mid
+  - early
+  - oldest
+  - very awa

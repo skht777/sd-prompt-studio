@@ -82,6 +82,7 @@ async fn handle(State(state): State<AppState>, Json(req): Json<ComposeRequest>) 
             rules: &state.rules,
             vocabulary: &state.vocabulary,
             seeds: &state.slot_seeds,
+            styles: &state.styles,
             profile,
         },
     );

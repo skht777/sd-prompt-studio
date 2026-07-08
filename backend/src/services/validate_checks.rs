@@ -171,7 +171,8 @@ pub(crate) fn check_dialect_mix(
 }
 
 // unknown-tag: catalog 語彙に存在しない正準名。静的シード(subject/rating)・品質語彙は判定対象外
-// (Rust側)。プリセットの year_tags は「カタログ外だが学習済みの語」のため除外する(M2 設計 §6。
+// (Rust側)。プリセットの year_tags・styles.year(画風デザイナーの年代シード)は
+// 「カタログ外だが学習済みの語」のため除外する(M2/M3 設計 §6。
 // year 系・品質系タグは pipeline の除外分類で catalog に入らないことを実カタログで確認済み)。
 // catalog 縮退時(語彙が空)は全タグ未知の誤爆になるため発火しない
 pub(crate) fn check_unknown_tag(
@@ -190,6 +191,7 @@ pub(crate) fn check_unknown_tag(
         .chain(&board.quality)
         .chain(&ctx.rules.quality_position.vocab)
         .chain(&ctx.preset.year_tags)
+        .chain(&ctx.styles.year)
         .map(String::as_str)
         .collect();
     let mut reported: HashSet<&str> = HashSet::new();

@@ -276,6 +276,9 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
     errors: list[str] = []
     for sub in ("expressions", "styles"):
         for yf in sorted((seeds_dir / sub).glob("*.yaml")):
+            # styles/year.yaml は学習メタタグ(カタログ非実在)のため突合しない(M3 設計 §6)
+            if sub == "styles" and yf.name == "year.yaml":
+                continue
             data = yaml.safe_load(yf.read_text(encoding="utf-8"))
             for tag in _iter_declared_tags(data):
                 if normalize_tag_name(tag) not in known:

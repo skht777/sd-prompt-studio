@@ -81,6 +81,10 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
             crate::services::expressions::ExpressionSeeds::load(&seeds.join("expressions"))
                 .expect("test expressions"),
         ),
+        styles: Arc::new(
+            crate::services::styles::StyleSeeds::load(&seeds.join("styles"))
+                .expect("test style seeds"),
+        ),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(

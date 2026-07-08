@@ -12,6 +12,7 @@ pub fn router() -> Router<AppState> {
         .route("/presets/models", get(models))
         .route("/seeds/slots", get(slot_seeds))
         .route("/seeds/expressions", get(expression_seeds))
+        .route("/seeds/styles", get(style_seeds))
 }
 
 /// GET /api/presets/models — プリセット一覧(ファイル名昇順。先頭が UI の既定選択)
@@ -35,6 +36,11 @@ async fn expression_seeds(State(state): State<AppState>) -> impl IntoResponse {
             "incoherent_pairs": state.rules.expression_incoherent.pairs,
         },
     }))
+}
+
+/// GET /api/seeds/styles — 画風デザイナー用の静的シード(media/year/効き予測バッジ閾値)
+async fn style_seeds(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.styles.as_ref().clone())
 }
 
 #[cfg(test)]
@@ -102,5 +108,20 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(json["groups"][0]["id"], "eyebrows");
+    }
+
+    #[tokio::test]
+    async fn 画風の静的シードを返す() {
+        let (status, json) = get_json("/api/seeds/styles").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["media"].as_array().unwrap().len(), 16);
+        assert!(
+            json["year"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "very awa")
+        );
+        assert_eq!(json["bands"]["strong"], 500);
     }
 }

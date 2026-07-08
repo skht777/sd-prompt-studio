@@ -13,6 +13,7 @@ use crate::services::catalog::TagVocabulary;
 use crate::services::compose::{CanonicalBoard, ComposeOutput};
 use crate::services::presets::{ModelPreset, SlotSeeds};
 use crate::services::rules::{RuleSet, Severity};
+use crate::services::styles::StyleSeeds;
 use crate::services::validate_checks::{
     check_chunk_straddle, check_conflict, check_dialect_mix, check_expression_incoherent,
     check_expression_overload, check_neg_overload, check_negative_form, check_overweight,
@@ -88,6 +89,7 @@ pub struct ValidateContext<'a> {
     pub rules: &'a RuleSet,
     pub vocabulary: &'a TagVocabulary,
     pub seeds: &'a SlotSeeds,
+    pub styles: &'a StyleSeeds,
     pub profile: Profile,
 }
 
@@ -187,6 +189,10 @@ mod tests {
     static SEEDS: LazyLock<SlotSeeds> = LazyLock::new(|| {
         SlotSeeds::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds/slots")).unwrap()
     });
+    // 画風シードも実 seeds を使う(year_tags と同じ免除ロジックをコミット済み辞書で検証する)
+    static STYLES: LazyLock<StyleSeeds> = LazyLock::new(|| {
+        StyleSeeds::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds/styles")).unwrap()
+    });
     static VOCAB: LazyLock<TagVocabulary> = LazyLock::new(|| {
         let names = [
             "smile",
@@ -219,6 +225,7 @@ mod tests {
             rules: &RULES,
             vocabulary: &VOCAB,
             seeds: &SEEDS,
+            styles: &STYLES,
             profile,
         }
     }
@@ -403,6 +410,7 @@ mod tests {
     #[case::負例_ratingシードは除外("general", false)]
     #[case::負例_品質語彙は除外("masterpiece", false)]
     #[case::負例_year_tagsは除外("oldest", false)]
+    #[case::負例_year_tagsシードは除外("very awa", false)]
     #[case::負例_顔文字は正規化で壊れず語彙に一致("^_^", false)]
     fn unknown_tagはカタログ非実在タグを検出する(
         #[case] name: &str,

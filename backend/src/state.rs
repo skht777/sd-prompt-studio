@@ -7,6 +7,7 @@ use crate::services::catalog::{Catalog, TagVocabulary};
 use crate::services::expressions::ExpressionSeeds;
 use crate::services::presets::{PresetRegistry, SlotSeeds};
 use crate::services::rules::RuleSet;
+use crate::services::styles::StyleSeeds;
 use crate::services::user_db::UserDb;
 
 /// 起動時にロードした読み取り専用データの共有(M2 設計: 起動時ロード方式)
@@ -17,6 +18,8 @@ pub struct AppState {
     pub slot_seeds: Arc<SlotSeeds>,
     /// 表情辞書(seeds/expressions/*.yaml。表情デザイナー用の配信 API が参照する)
     pub expressions: Arc<ExpressionSeeds>,
+    /// 画風の静的シード(seeds/styles/*.yaml。画風デザイナー用の配信 API + unknown-tag 免除が参照する)
+    pub styles: Arc<StyleSeeds>,
     /// aliases 全対(antecedent → consequent)。catalog 不在時は空マップで縮退
     pub aliases: Arc<HashMap<String, String>>,
     /// catalog の全タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退
