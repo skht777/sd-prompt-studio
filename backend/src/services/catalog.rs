@@ -50,6 +50,15 @@ pub struct TagDetail {
     pub category: i64,
     pub post_count: i64,
     pub aliases: Vec<String>,
+    pub groups: Vec<TagGroupRef>,
+}
+
+/// タグが属するグループへの参照(TagDetail.groups / 横歩きの入口)
+#[derive(Debug, Serialize)]
+pub struct TagGroupRef {
+    pub slug: String,
+    pub label: String,
+    pub axis: String,
 }
 
 /// タググループのツリーノード(GET /api/groups のレスポンス要素)
@@ -172,6 +181,7 @@ impl Catalog {
                     category: row.get(4)?,
                     post_count: row.get(5)?,
                     aliases: Vec::new(),
+                    groups: Vec::new(),
                 })
             },
         );
@@ -185,6 +195,26 @@ impl Catalog {
         detail.aliases = stmt
             .query_map([&canonical], |r| r.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
+
+        // 所属グループ(横歩きの入口)。旧 catalog では空で縮退する
+        if has_tag_groups(&conn)? {
+            let mut stmt = conn.prepare(
+                "SELECT g.slug, COALESCE(g.label_ja, g.label_en), g.axis
+                 FROM tag_group_members m
+                 JOIN tag_groups g ON g.slug = m.group_slug
+                 WHERE m.tag = ?1
+                 ORDER BY g.ord, g.slug",
+            )?;
+            detail.groups = stmt
+                .query_map([&canonical], |r| {
+                    Ok(TagGroupRef {
+                        slug: r.get(0)?,
+                        label: r.get(1)?,
+                        axis: r.get(2)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+        }
         Ok(Some(detail))
     }
 
@@ -621,6 +651,30 @@ mod tests {
         let catalog = Catalog::new(&cat.path);
 
         assert!(catalog.tag_detail("no such tag").unwrap().is_none());
+    }
+
+    #[test]
+    fn タグ詳細に所属グループが含まれる() {
+        let cat = build_test_catalog();
+        let d = Catalog::new(&cat.path)
+            .tag_detail("school uniform")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(d.groups.len(), 1);
+        assert_eq!(d.groups[0].slug, "attire-top--uniforms");
+        assert_eq!(d.groups[0].label, "制服");
+        assert_eq!(d.groups[0].axis, "attire");
+    }
+
+    #[test]
+    fn エイリアス名でもグループは正準タグのものが返る() {
+        let cat = build_test_catalog();
+        let d = Catalog::new(&cat.path)
+            .tag_detail("seifuku")
+            .unwrap()
+            .unwrap();
+        assert_eq!(d.groups[0].slug, "attire-top--uniforms");
     }
 
     #[test]
