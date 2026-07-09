@@ -34,7 +34,8 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
           ('wlop', 1, NULL, 7806),
           ('hatsune miku', 4, NULL, 110000),
           ('watercolor (medium)', 0, NULL, 60000),
-          ('^_^', 0, 'expression', 71068);
+          ('^_^', 0, 'expression', 71068),
+          ('long hair', 0, 'appearance', 3000000);
 
         INSERT INTO aliases(antecedent, consequent) VALUES
           ('seifuku', 'school uniform'),
@@ -56,6 +57,18 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
                  ELSE ''
                END
         FROM tags t;
+
+        -- タググループ(M3.5)。attire はトップ+子、appearance は横歩きテスト用
+        INSERT INTO tag_groups(slug, parent_slug, axis, label_en, label_ja, ord, source) VALUES
+          ('attire-top', NULL, 'attire', 'Attire', '服装', 1, 'danbooru_wiki'),
+          ('attire-top--uniforms', 'attire-top', 'attire', 'Uniforms', '制服', 1, 'danbooru_wiki'),
+          ('hair', NULL, 'appearance', 'Hair', '髪', 1, 'danbooru_wiki'),
+          ('hair--length', 'hair', 'appearance', 'Hair length', NULL, 1, 'danbooru_wiki');
+
+        INSERT INTO tag_group_members(group_slug, tag, ord, source, confidence) VALUES
+          ('attire-top--uniforms', 'school uniform', 1, 'danbooru_wiki', 1.0),
+          ('attire-top--uniforms', 'serafuku', 2, 'danbooru_wiki', 1.0),
+          ('hair--length', 'long hair', 1, 'danbooru_wiki', 1.0);
         ",
     )
     .expect("fixture rows");
