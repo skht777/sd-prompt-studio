@@ -3,23 +3,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef, useState } from "react";
 import { tagSearchOptions } from "../hooks/api/tags";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
-import { AXIS_FILTERS } from "../types/catalog";
+import { AXIS_FILTERS, AXIS_LABELS } from "../types/catalog";
 import type { AxisFilter, TagHit } from "../types/catalog";
-import { formatPostCount } from "../utils/format";
-
-const AXIS_LABELS: Record<AxisFilter, string> = {
-  appearance: "容姿",
-  expression: "表情",
-  attire: "服装",
-  activity: "行為",
-  nsfw_act: "NSFW",
-  framing: "構図",
-  location: "場所",
-  time_weather: "時間",
-  other: "その他",
-  character: "キャラ",
-  artist: "画風",
-};
+import { TagRow } from "./TagRow";
 
 const ROW_HEIGHT = 40;
 
@@ -74,26 +60,15 @@ export function TagCatalog({ onSelect }: TagCatalogProps) {
           {virtualizer.getVirtualItems().map((row) => {
             const hit = hits[row.index];
             return (
-              <button
+              <TagRow
                 key={hit.name}
-                type="button"
-                onClick={() => onSelect(hit)}
-                className="absolute inset-x-0 flex w-full cursor-pointer items-center gap-2 border-t border-line/50 px-3 text-left text-sm hover:bg-s2"
+                name={hit.name}
+                ja={hit.ja}
+                jaSource={hit.ja_source}
+                postCount={hit.post_count}
+                onSelect={() => onSelect(hit)}
                 style={{ height: ROW_HEIGHT, transform: `translateY(${row.start}px)` }}
-              >
-                <span className="truncate font-mono">{hit.name}</span>
-                {hit.ja !== null && (
-                  <span className="truncate text-xs text-muted">
-                    {hit.ja}
-                    {hit.ja_source === "machine" && (
-                      <span className="ml-1 rounded border border-line px-0.5 text-[9px]">機</span>
-                    )}
-                  </span>
-                )}
-                <span className="ml-auto font-mono text-xs text-muted">
-                  {formatPostCount(hit.post_count)}
-                </span>
-              </button>
+              />
             );
           })}
         </div>

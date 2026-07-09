@@ -1,0 +1,48 @@
+import type { CSSProperties } from "react";
+import { formatPostCount } from "../utils/format";
+
+interface TagRowProps {
+  name: string;
+  ja: string | null;
+  jaSource: string | null;
+  postCount: number;
+  onSelect: () => void;
+  style?: CSSProperties;
+  /** グループブラウズのネスト段数(1段 = 12px) */
+  indent?: number;
+}
+
+// カタログのタグ1行(検索結果・グループブラウズ共用)。行クリック = スロット投入
+export function TagRow({
+  name,
+  ja,
+  jaSource,
+  postCount,
+  onSelect,
+  style,
+  indent = 0,
+}: TagRowProps) {
+  return (
+    <div
+      className="absolute inset-x-0 flex items-center border-t border-line/50 text-sm hover:bg-s2"
+      style={{ ...style, paddingLeft: indent * 12 }}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left"
+      >
+        <span className="truncate font-mono">{name}</span>
+        {ja !== null && (
+          <span className="truncate text-xs text-muted">
+            {ja}
+            {jaSource === "machine" && (
+              <span className="ml-1 rounded border border-line px-0.5 text-[9px]">機</span>
+            )}
+          </span>
+        )}
+        <span className="ml-auto font-mono text-xs text-muted">{formatPostCount(postCount)}</span>
+      </button>
+    </div>
+  );
+}

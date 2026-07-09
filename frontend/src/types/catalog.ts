@@ -16,6 +16,20 @@ export const AXIS_FILTERS = [
 
 export type AxisFilter = (typeof AXIS_FILTERS)[number];
 
+export const AXIS_LABELS: Record<AxisFilter, string> = {
+  appearance: "容姿",
+  expression: "表情",
+  attire: "服装",
+  activity: "行為",
+  nsfw_act: "NSFW",
+  framing: "構図",
+  location: "場所",
+  time_weather: "時間",
+  other: "その他",
+  character: "キャラ",
+  artist: "画風",
+};
+
 export interface TagHit {
   name: string;
   ja: string | null;
