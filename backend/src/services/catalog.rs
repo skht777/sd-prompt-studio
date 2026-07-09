@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -270,6 +270,48 @@ impl Catalog {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(build_group_tree(flat))
+    }
+
+    /// グループの直下メンバーを `post_count` 降順で返す(spec-tag-discovery §6)。
+    /// - グループ不在(旧 catalog の縮退含む)は None(ルーターで 404)
+    /// - wiki 掲載順は DB の ord に保持されるが、既定の並びは実用優先で post 数順
+    pub fn group_members(&self, slug: &str) -> Result<Option<Vec<TagHit>>, CatalogError> {
+        let conn = self.open()?;
+        if !has_tag_groups(&conn)? {
+            return Ok(None);
+        }
+        let exists = conn
+            .query_row("SELECT 1 FROM tag_groups WHERE slug = ?1", [slug], |_| {
+                Ok(())
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Ok(None);
+        }
+        // HIT_COLUMNS は検索用の ja_norm 列(7列目)を含むが、ここでは未使用(列定数の共有を優先)
+        let sql = format!(
+            "SELECT {HIT_COLUMNS}
+             FROM tag_group_members m
+             JOIN tags t ON t.name = m.tag
+             LEFT JOIN translations tr ON tr.tag = t.name
+             WHERE m.group_slug = ?1
+             ORDER BY t.post_count DESC"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let hits = stmt
+            .query_map([slug], |row| {
+                Ok(TagHit {
+                    name: row.get(0)?,
+                    ja: row.get(1)?,
+                    ja_source: row.get(2)?,
+                    axis: row.get(3)?,
+                    category: row.get(4)?,
+                    post_count: row.get(5)?,
+                    matched_via: "group".to_string(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(hits))
     }
 }
 
@@ -658,5 +700,31 @@ mod tests {
             Catalog::new(&cat.path).list_groups(Some("quality")),
             Err(CatalogError::UnknownAxis(a)) if a == "quality"
         ));
+    }
+
+    #[test]
+    fn グループメンバーをpost数降順のTagHitで取得できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog
+            .group_members("attire-top--uniforms")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(names(&hits), ["school uniform", "serafuku"]);
+        assert_eq!(hits[0].matched_via, "group");
+        assert_eq!(hits[0].ja.as_deref(), Some("学校制服"));
+    }
+
+    #[test]
+    fn 存在しないグループはNoneを返す() {
+        let cat = build_test_catalog();
+        assert!(
+            Catalog::new(&cat.path)
+                .group_members("no-such-group")
+                .unwrap()
+                .is_none()
+        );
     }
 }
