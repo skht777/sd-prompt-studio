@@ -33,7 +33,10 @@ def test_スキーマ初期化で全テーブルとビューが作られる(conn
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
         )
     }
-    assert {"tags", "aliases", "translations", "cooccurrence", "meta", "artists"} <= names
+    assert {
+        "tags", "aliases", "translations", "cooccurrence", "meta", "artists",
+        "tag_groups", "tag_group_members",
+    } <= names
     # FTS5 仮想テーブル
     assert "search_index" in names
 
@@ -42,7 +45,7 @@ def test_スキーマ初期化でschema_versionが記録される(conn):
     build_catalog.init_db(conn)
 
     version = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-    assert version == ("1",)
+    assert version == ("2",)
 
 
 @pytest.mark.parametrize(
