@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GroupBrowser } from "../../src/components/GroupBrowser";
 import { useCatalogStore } from "../../src/stores/catalogStore";
@@ -95,6 +95,11 @@ describe("GroupBrowser", () => {
     expect(await screen.findByText("服装")).toBeInTheDocument();
     // 折りたたみ中は子グループを描画しない
     expect(screen.queryByText("制服")).not.toBeInTheDocument();
+
+    // 展開すると子グループ「制服」が tag_count バッジ込みの accessible name で出る(▸ は未展開のまま)。
+    // ▸ラベル・件数バッジは別 span のため、accessible name の空白有無は環境依存 — \s* で吸収する
+    fireEvent.click(await screen.findByRole("button", { name: /服装/u }));
+    expect(await screen.findByRole("button", { name: /^▸\s*制服\s*2$/u })).toBeInTheDocument();
   });
 
   it("グループを展開するとメンバータグが出て投入できる", async () => {
@@ -116,5 +121,26 @@ describe("GroupBrowser", () => {
     renderBrowser();
 
     expect(await screen.findByText("服装", { selector: "h4" })).toBeInTheDocument();
+  });
+
+  it("scrollTargetが設定されると祖先を展開してスクロール予約を消化する", async () => {
+    stubFetch();
+    useCatalogStore.setState({
+      query: "",
+      axis: "attire",
+      expandedGroups: [],
+      scrollTarget: "attire-top--uniforms",
+    });
+    renderBrowser();
+
+    // ツリー到着後のエフェクトで祖先(attire-top)→対象(attire-top--uniforms)の順に展開し、
+    // 再実行でスクロール予約(scrollTarget)を消化して null に戻す
+    await waitFor(() => {
+      const s = useCatalogStore.getState();
+      expect(s.expandedGroups).toEqual(
+        expect.arrayContaining(["attire-top", "attire-top--uniforms"]),
+      );
+      expect(s.scrollTarget).toBeNull();
+    });
   });
 });
