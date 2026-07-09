@@ -75,6 +75,15 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
     TestCatalog { _dir: dir, path }
 }
 
+/// スキーマ v1 相当(`tag_groups` 2表なし)のカタログ。縮退テスト用
+pub(crate) fn build_test_catalog_v1() -> TestCatalog {
+    let cat = build_test_catalog();
+    let conn = Connection::open(&cat.path).expect("open");
+    conn.execute_batch("DROP TABLE tag_group_members; DROP TABLE tag_groups;")
+        .expect("drop groups tables");
+    cat
+}
+
 /// ルーター HTTP テスト用の AppState(プリセット・シードは実 seeds、aliases はテストカタログ由来)
 pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
     use std::sync::Arc;

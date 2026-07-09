@@ -461,7 +461,7 @@ fn collect_hits(
 #[allow(non_snake_case)]
 mod tests {
     use super::*;
-    use crate::test_support::build_test_catalog;
+    use crate::test_support::{build_test_catalog, build_test_catalog_v1};
 
     #[test]
     fn カタログを読み取り専用で開ける() {
@@ -780,5 +780,21 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn 旧カタログではグループ関連が空で縮退する() {
+        let cat = build_test_catalog_v1();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(catalog.list_groups(None).unwrap().is_empty());
+        assert!(
+            catalog
+                .group_members("attire-top--uniforms")
+                .unwrap()
+                .is_none()
+        );
+        let d = catalog.tag_detail("school uniform").unwrap().unwrap();
+        assert!(d.groups.is_empty());
     }
 }
