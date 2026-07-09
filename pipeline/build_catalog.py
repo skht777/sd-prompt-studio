@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import re
 import sqlite3
 import sys
 import unicodedata
@@ -22,6 +24,7 @@ from pathlib import Path
 import yaml
 
 import fetch_sources
+import wiki_groups
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCHEMA_PATH = SCRIPT_DIR / "catalog_schema.sql"
@@ -309,6 +312,216 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
             if normalize_tag_name(replacement) not in known:
                 errors.append(f"rules/negative-form.yaml: 存在しないタグ: {replacement}")
     return errors
+
+
+# タググループが取りうる軸語彙(tags.axis と同一。seeds 手整備ミスの検出用)
+_GROUP_AXES = {
+    "appearance", "expression", "attire", "activity", "nsfw_act",
+    "framing", "location", "time_weather", "other_content",
+}
+_GROUP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def _validate_group_seeds(pages: list[dict]) -> list[str]:
+    """seeds/groups の手整備ミスを検出する(slug 形式・重複・parent 参照・axis 語彙)。
+
+    slug はキャッシュファイル名(cache_dir / f"{slug}.json")に使うため形式を必ず検証する。
+    """
+    errors: list[str] = []
+    slugs = [str(p["slug"]) for p in pages]
+    for slug in slugs:
+        if not _GROUP_SLUG_RE.match(slug):
+            errors.append(f"groups: 不正な slug 形式: {slug}")
+    for slug in sorted({s for s in slugs if slugs.count(s) > 1}):
+        errors.append(f"groups: slug が重複しています: {slug}")
+    known = set(slugs)
+    for p in pages:
+        if p.get("axis") not in _GROUP_AXES:
+            errors.append(f"groups: 未知の axis: {p.get('axis')}({p['slug']})")
+        if p.get("parent") is not None and p["parent"] not in known:
+            errors.append(f"groups: parent が見つかりません: {p['parent']}({p['slug']})")
+    return errors
+
+
+def _load_group_seeds(seed_dir: Path) -> tuple[list[dict], dict[str, dict]]:
+    """seeds/groups/*.yaml を読み (pages, overrides) を返す。
+
+    - pages: [{page, slug, axis, ja, ord, parent}](ファイル横断でフラット)
+    - overrides: slug → {ja, ord, add, remove, hide}
+    """
+    pages: list[dict] = []
+    overrides: dict[str, dict] = {}
+    for yf in sorted(seed_dir.glob("*.yaml")):
+        data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
+        axis = data.get("axis")
+        for i, p in enumerate(data.get("pages") or []):
+            pages.append({
+                "page": p["page"],
+                "slug": p["slug"],
+                "axis": axis,
+                "ja": p.get("ja"),
+                "ord": p.get("ord", i + 1),
+                "parent": p.get("parent"),
+            })
+        for g in data.get("groups") or []:
+            overrides[g["slug"]] = g
+    return pages, overrides
+
+
+def import_groups(
+    conn: sqlite3.Connection, seed_dir: Path, cache_dir: Path
+) -> tuple[int, list[str]]:
+    """seeds/groups + wiki キャッシュから tag_groups / tag_group_members を構築する。
+
+    仕様(spec-tag-discovery §3-4):
+    - ページ = トップグループ(parent は seeds 指定)、dtext 見出し = 子グループ
+      (slug は "{page_slug}--{見出しslug}"。同名見出しの衝突は連番サフィックスで回避)
+    - wiki 由来メンバーは tags と突合し、未知・deprecated・post_count 0 を黙って除外
+      (wiki ノイズ耐性)。エイリアスは正準タグへ名寄せし、グループ内の重複は先勝ち
+    - seeds overrides: ja/ord 上書き、add(存在しないタグはエラー — 手整備のため)、
+      remove(正準化して照合。1件もマッチしなければエラー)、hide(グループごと除外)
+    - メンバー 0 のグループは出力しない(メンバーを持つ子孫が残る祖先は根まで残す)
+    戻り値: (出力グループ数, エラー一覧)
+    """
+    if not seed_dir.is_dir():
+        print("警告: groups seeds が無いためタググループなしのビルドです", file=sys.stderr)
+        return 0, []
+    pages, overrides = _load_group_seeds(seed_dir)
+    seed_errors = _validate_group_seeds(pages)
+    if seed_errors:
+        return 0, seed_errors  # 不正 slug をパス連結へ流さない
+    known: dict[str, tuple[int, int]] = {
+        name: (post, dep)
+        for name, post, dep in conn.execute(
+            "SELECT name, post_count, deprecated FROM tags"
+        )
+    }
+    alias_map: dict[str, str] = dict(
+        conn.execute("SELECT antecedent, consequent FROM aliases")
+    )
+    errors: list[str] = []
+
+    def resolve(raw: str) -> str | None:
+        name = normalize_tag_name(raw)
+        name = alias_map.get(name, name)
+        info = known.get(name)
+        return name if info is not None and info[0] > 0 and info[1] == 0 else None
+
+    groups: dict[str, dict] = {}          # slug → 行(挿入順 = 表示順の素)
+    members: dict[str, list[tuple[str, str]]] = {}   # slug → [(tag, source)]
+
+    def add_group(slug: str, parent: str | None, axis: str, label_en: str,
+                  ja: str | None, ord_: int) -> bool:
+        ov = overrides.get(slug) or {}
+        if ov.get("hide"):
+            return False
+        groups[slug] = {
+            "slug": slug, "parent": parent, "axis": axis, "label_en": label_en,
+            "label_ja": ov.get("ja", ja), "ord": ov.get("ord", ord_),
+        }
+        return True
+
+    for page in pages:
+        cache = cache_dir / f"{page['slug']}.json"
+        if not cache.exists():
+            errors.append(f"groups: wiki キャッシュがありません: {cache.name}")
+            continue
+        wiki = json.loads(cache.read_text(encoding="utf-8"))
+        sections = wiki_groups.parse_sections(wiki.get("body") or "")
+        title = str(wiki.get("title") or page["page"])
+        label_en = (
+            title.removeprefix("tag_group:").removeprefix("tag group:").replace("_", " ").strip()
+            or page["slug"]
+        )
+        if not add_group(page["slug"], page.get("parent"), page["axis"],
+                         label_en, page.get("ja"), page["ord"]):
+            continue
+        seen_slugs: set[str] = set()
+        for si, sec in enumerate(sections):
+            if sec["heading"] is None:
+                slug = page["slug"]
+            else:
+                base = f"{page['slug']}--{wiki_groups.slugify(sec['heading'])}"
+                slug = base if base not in seen_slugs else f"{base}-{si}"
+                seen_slugs.add(slug)
+                if not add_group(slug, page["slug"], page["axis"],
+                                 sec["heading"], None, si):
+                    continue
+            mem = members.setdefault(slug, [])
+            for raw in sec["tags"]:
+                name = resolve(raw)
+                if name is not None:
+                    mem.append((name, "danbooru_wiki"))
+
+    # seeds の add / remove を適用する(hide は add_group で処理済み)
+    for slug, ov in overrides.items():
+        if slug not in groups:
+            if not ov.get("hide"):
+                errors.append(f"groups: 上書き対象のグループがありません: {slug}")
+            continue
+        mem = members.get(slug, [])
+        # remove はメンバーと同じ正準形で照合する。マッチしない指定は書き誤りとして報告
+        removed: set[str] = set()
+        current = {m[0] for m in mem}
+        for raw in ov.get("remove") or []:
+            name = resolve(raw)
+            if name is None or name not in current:
+                errors.append(f"groups: remove がどのメンバーにも一致しません: {raw}({slug})")
+            else:
+                removed.add(name)
+        mem = [m for m in mem if m[0] not in removed]
+        for raw in ov.get("add") or []:
+            name = resolve(raw)
+            if name is None:
+                errors.append(f"groups: 存在しないタグ: {raw}({slug})")
+            else:
+                mem.append((name, "seed"))
+        members[slug] = mem
+
+    # グループ内の重複除去(先勝ち・順序保持)
+    deduped: dict[str, list[tuple[str, str]]] = {}
+    for slug, mem in members.items():
+        seen: set[str] = set()
+        rows: list[tuple[str, str]] = []
+        for name, source in mem:
+            if name not in seen:
+                seen.add(name)
+                rows.append((name, source))
+        deduped[slug] = rows
+
+    # メンバー 0 のグループを除外する。メンバーを持つノードの祖先は根まで遡って残す
+    # (ハブページ: 直下メンバーなし・子グループのみ、が中間に挟まっても消えないように)
+    kept = {slug for slug, mem in deduped.items() if mem}
+    parent_of = {row["slug"]: row["parent"] for row in groups.values()}
+    for slug in list(kept):
+        cur = parent_of.get(slug)
+        while cur is not None and cur not in kept:
+            kept.add(cur)
+            cur = parent_of.get(cur)
+
+    conn.execute("DELETE FROM tag_group_members")
+    conn.execute("DELETE FROM tag_groups")
+    conn.executemany(
+        "INSERT INTO tag_groups(slug, parent_slug, axis, label_en, label_ja, ord, source)"
+        " VALUES(?, ?, ?, ?, ?, ?, 'danbooru_wiki')",
+        [
+            (r["slug"], r["parent"], r["axis"], r["label_en"], r["label_ja"], r["ord"])
+            for r in groups.values()
+            if r["slug"] in kept
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO tag_group_members(group_slug, tag, ord, source, confidence)"
+        " VALUES(?, ?, ?, ?, 1.0)",
+        [
+            (slug, name, i + 1, source)
+            for slug, mem in deduped.items()
+            if slug in kept
+            for i, (name, source) in enumerate(mem)
+        ],
+    )
+    conn.commit()
+    return len(kept), errors
 
 
 # 本番ビルドの規模下限(spec: ロードマップ M1a DoD)。上流データの成長に耐えるよう下限のみ

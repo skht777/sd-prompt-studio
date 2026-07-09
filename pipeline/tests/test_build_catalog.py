@@ -1,4 +1,5 @@
 """build_catalog のテスト。DB はすべて tmp_path 上に作る。"""
+import json
 import sqlite3
 from pathlib import Path
 
@@ -524,3 +525,238 @@ def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkey
     assert rc == 1
     assert not out.with_suffix(".tmp").exists()
     assert not out.exists()
+
+
+@pytest.fixture
+def groups_env(tmp_path):
+    """import_groups 用の seeds / wiki キャッシュ一式を tmp に組み立てる。"""
+    seed_dir = tmp_path / "groups"
+    cache_dir = tmp_path / "wiki_groups"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ja: 服装\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    ja: 制服\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({
+            "title": "tag_group:attire",
+            "body": (
+                "h4. Uniforms\n"
+                "* [[school uniform]]\n"
+                "* [[Seifuku]]\n"          # エイリアス → school uniform へ名寄せ(重複除去)
+                "* [[serafuku]]\n"
+                "* [[no such attire tag]]\n"  # 未知タグ → 除外
+                "h4. Empty section\n"
+                "* [[tag group:legwear]]\n"   # タグでないリンクのみ → 空グループとして除外
+            ),
+        }),
+        encoding="utf-8",
+    )
+    return seed_dir, cache_dir
+
+
+def test_wikiセクションがグループになりメンバーはタグと突合される(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    rows = dict(db_with_tags.execute(
+        "SELECT slug, parent_slug FROM tag_groups"
+    ).fetchall())
+    # トップ = ページ、子 = 見出し。空グループ(Empty section)は出力しない
+    assert rows == {"attire": None, "attire--uniforms": "attire"}
+    assert n == 2
+    members = [r[0] for r in db_with_tags.execute(
+        "SELECT tag FROM tag_group_members WHERE group_slug = 'attire--uniforms' ORDER BY ord"
+    )]
+    # エイリアス名寄せ + 重複除去 + 未知タグ除外、wiki 掲載順を保持
+    assert members == ["school uniform", "serafuku"]
+
+
+def test_seedsのja上書きとaddとremoveとhideが適用される(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ja: 服装\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    ja: 制服\n"
+        "    add: [smile]\n"            # 手動追加(source=seed)
+        "    remove: [serafuku]\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    ja = db_with_tags.execute(
+        "SELECT label_ja FROM tag_groups WHERE slug = 'attire--uniforms'"
+    ).fetchone()
+    assert ja == ("制服",)
+    members = {
+        r[0]: r[1]
+        for r in db_with_tags.execute(
+            "SELECT tag, source FROM tag_group_members WHERE group_slug = 'attire--uniforms'"
+        )
+    }
+    assert members == {"school uniform": "danbooru_wiki", "smile": "seed"}
+
+
+def test_seedsのaddに存在しないタグがあればエラーを返す(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    add: [zzz not a tag]\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("存在しないタグ" in e for e in errors)
+
+
+def test_hideされたグループは配下ごと取り込まれない(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    hide: true\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    slugs = [r[0] for r in db_with_tags.execute("SELECT slug FROM tag_groups")]
+    # uniforms が消えると attire 自身もメンバー 0 で除外される
+    assert slugs == []
+
+
+def test_wikiキャッシュ欠落はエラーとして報告する(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (cache_dir / "attire.json").unlink()
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("キャッシュ" in e for e in errors)
+
+
+def test_孫のみメンバーを持つ場合も祖先が根まで残る(db_with_tags, tmp_path):
+    # ハブページ構成: attire(直下メンバーなし)→ uniforms(parent 指定)→ セクション(メンバーあり)
+    seed_dir = tmp_path / "g3"
+    cache_dir = tmp_path / "w3"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "  - page: \"tag group:uniforms\"\n"
+        "    slug: uniforms\n"
+        "    ord: 2\n"
+        "    parent: attire\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({"title": "tag_group:attire", "body": "* [[tag group:uniforms]]\n"}),
+        encoding="utf-8",
+    )
+    (cache_dir / "uniforms.json").write_text(
+        json.dumps({"title": "tag_group:uniforms", "body": "h4. School\n* [[school uniform]]\n"}),
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    rows = dict(db_with_tags.execute("SELECT slug, parent_slug FROM tag_groups").fetchall())
+    # attire 自身はメンバー 0 だが、孫 uniforms--school 経由で根まで残る
+    assert rows == {"attire": None, "uniforms": "attire", "uniforms--school": "uniforms"}
+
+
+def test_deprecatedとpost数0のタグはメンバーに入らない(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, post_count, deprecated) VALUES('dead tag', 0, 100, 1)"
+    )
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, post_count, deprecated) VALUES('zero tag', 0, 0, 0)"
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({
+            "title": "tag_group:attire",
+            "body": "h4. Uniforms\n* [[school uniform]]\n* [[dead tag]]\n* [[zero tag]]\n",
+        }),
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    members = [r[0] for r in db_with_tags.execute(
+        "SELECT tag FROM tag_group_members WHERE group_slug = 'attire--uniforms'"
+    )]
+    assert members == ["school uniform"]
+
+
+def test_seedsの不正なslugや未知のaxisはエラーになり取り込まれない(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "bad.yaml").write_text(
+        "axis: nope\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n"
+        "    slug: \"../escape\"\n",
+        encoding="utf-8",
+    )
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert n == 0
+    assert any("slug" in e for e in errors)
+    assert any("axis" in e for e in errors)
+
+
+def test_removeがどのメンバーにも一致しなければエラーになる(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    remove: [classroom]\n",   # 実在タグだがこのグループのメンバーではない
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("remove" in e for e in errors)
