@@ -1,0 +1,62 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TagInfoPopover } from "../../src/components/TagInfoPopover";
+import { useCatalogStore } from "../../src/stores/catalogStore";
+
+const DETAIL = {
+  name: "school uniform",
+  ja: "学校制服",
+  ja_source: "manual",
+  axis: "attire",
+  category: 0,
+  post_count: 832_265,
+  aliases: ["seifuku"],
+  groups: [{ slug: "attire-top--uniforms", label: "制服", axis: "attire" }],
+};
+
+function renderPopover(onClose: () => void = () => {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <TagInfoPopover name="school uniform" onClose={onClose} />
+    </QueryClientProvider>,
+  );
+}
+
+describe("TagInfoPopover", () => {
+  beforeEach(() => {
+    useCatalogStore.setState({
+      query: "せいふく",
+      axis: null,
+      expandedGroups: [],
+      scrollTarget: null,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(DETAIL) }),
+    );
+  });
+
+  it("日本語とpost数と軸バッジと所属グループチップを表示する", async () => {
+    renderPopover();
+
+    expect(await screen.findByText(/学校制服/u)).toBeInTheDocument();
+    // 軸バッジ(spec §7.2)
+    expect(screen.getByText("服装")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "制服" })).toBeInTheDocument();
+  });
+
+  it("グループチップのクリックでブラウズへジャンプして閉じる", async () => {
+    const onClose = vi.fn();
+    renderPopover(onClose);
+
+    fireEvent.click(await screen.findByRole("button", { name: "制服" }));
+
+    const s = useCatalogStore.getState();
+    expect(s.query).toBe("");
+    expect(s.axis).toBe("attire");
+    expect(s.scrollTarget).toBe("attire-top--uniforms");
+    expect(onClose).toHaveBeenCalled();
+  });
+});

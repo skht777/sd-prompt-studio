@@ -163,7 +163,7 @@ describe("TagCatalog", () => {
       target: { value: "せいふく" },
     });
 
-    fireEvent.click(await screen.findByRole("button", { name: /school uniform/u }));
+    fireEvent.click(await screen.findByText("school uniform"));
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ name: "school uniform" }));
   });
 });

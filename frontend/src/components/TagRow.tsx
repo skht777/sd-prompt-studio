@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
+import { useState } from "react";
 import { formatPostCount } from "../utils/format";
+import { TagInfoPopover } from "./TagInfoPopover";
 
 interface TagRowProps {
   name: string;
@@ -22,9 +24,10 @@ export function TagRow({
   style,
   indent = 0,
 }: TagRowProps) {
+  const [infoOpen, setInfoOpen] = useState(false);
   return (
     <div
-      className="absolute inset-x-0 flex items-center border-t border-line/50 text-sm hover:bg-s2"
+      className="group absolute inset-x-0 flex items-center border-t border-line/50 text-sm hover:bg-s2"
       style={{ ...style, paddingLeft: indent * 12 }}
     >
       <button
@@ -43,6 +46,17 @@ export function TagRow({
         )}
         <span className="ml-auto font-mono text-xs text-muted">{formatPostCount(postCount)}</span>
       </button>
+      <div className="relative pr-2">
+        <button
+          type="button"
+          aria-label={`${name} の詳細`}
+          onClick={() => setInfoOpen((v) => !v)}
+          className="cursor-pointer text-xs text-muted opacity-0 hover:text-fg focus:opacity-100 group-hover:opacity-100"
+        >
+          ⓘ
+        </button>
+        {infoOpen && <TagInfoPopover name={name} onClose={() => setInfoOpen(false)} />}
+      </div>
     </div>
   );
 }
