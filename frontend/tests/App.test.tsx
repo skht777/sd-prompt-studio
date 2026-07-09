@@ -47,6 +47,10 @@ function stubApi() {
       if (url.includes("/api/seeds/slots")) {
         return jsonResponse({ subject: ["1girl", "solo"], rating: ["general"] });
       }
+      // TagCatalog はクエリ未入力時にブラウズモード(GroupBrowser)で /api/groups を叩く
+      if (url.includes("/api/groups")) {
+        return jsonResponse([]);
+      }
       return jsonResponse({ status: "ok", version: "0.1.0" });
     }),
   );
