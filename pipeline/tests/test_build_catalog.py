@@ -583,7 +583,7 @@ def test_wikiセクションがグループになりメンバーはタグと突�
     assert members == ["school uniform", "serafuku"]
 
 
-def test_seedsのja上書きとaddとremoveとhideが適用される(db_with_tags, groups_env):
+def test_seedsのja上書きとaddとremoveが適用される(db_with_tags, groups_env):
     seed_dir, cache_dir = groups_env
     (seed_dir / "attire.yaml").write_text(
         "axis: attire\n"
@@ -654,6 +654,44 @@ def test_hideされたグループは配下ごと取り込まれない(db_with_t
     assert errors == []
     slugs = [r[0] for r in db_with_tags.execute("SELECT slug FROM tag_groups")]
     # uniforms が消えると attire 自身もメンバー 0 で除外される
+    assert slugs == []
+
+
+def test_hideされたページは子ページごと除外される(db_with_tags, tmp_path):
+    # 2ページ構成: attire(トップ、hide 指定)→ uniforms(parent: attire、メンバーあり)
+    seed_dir = tmp_path / "g4"
+    cache_dir = tmp_path / "w4"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "  - page: \"tag group:uniforms\"\n"
+        "    slug: uniforms\n"
+        "    ord: 2\n"
+        "    parent: attire\n"
+        "groups:\n"
+        "  - slug: attire\n"
+        "    hide: true\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({"title": "tag_group:attire", "body": "* [[tag group:uniforms]]\n"}),
+        encoding="utf-8",
+    )
+    (cache_dir / "uniforms.json").write_text(
+        json.dumps({"title": "tag_group:uniforms", "body": "h4. School\n* [[school uniform]]\n"}),
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    slugs = [r[0] for r in db_with_tags.execute("SELECT slug FROM tag_groups")]
+    # attire を hide すると子ページ uniforms(と孫 uniforms--school)も配下ごと除外される
     assert slugs == []
 
 

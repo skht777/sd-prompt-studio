@@ -379,8 +379,10 @@ def import_groups(
     - wiki 由来メンバーは tags と突合し、未知・deprecated・post_count 0 を黙って除外
       (wiki ノイズ耐性)。エイリアスは正準タグへ名寄せし、グループ内の重複は先勝ち
     - seeds overrides: ja/ord 上書き、add(存在しないタグはエラー — 手整備のため)、
-      remove(正準化して照合。1件もマッチしなければエラー)、hide(グループごと除外)
-    - メンバー 0 のグループは出力しない(メンバーを持つ子孫が残る祖先は根まで残す)
+      remove(正準化して照合。1件もマッチしなければエラー)、hide(グループごと除外。
+      ページを hide した場合は pages: の parent 宣言で連なる子ページも配下ごと除外する)
+    - メンバー 0 のグループは出力しない(メンバーを持つ子孫が残る祖先は根まで残す。
+      ただし groups に存在しない slug は祖先として残さない)
     戻り値: (出力グループ数, エラー一覧)
     """
     if not seed_dir.is_dir():
@@ -421,7 +423,23 @@ def import_groups(
         }
         return True
 
+    # hide はページ単位の指定でも配下ページへカスケードする(仕様: hide は配下ごと除外)。
+    # pages: の parent 宣言を根まで辿り、自身または祖先のいずれかが hide されていれば
+    # そのページを丸ごとスキップする(wiki 取り込み・キャッシュ欠落判定より前に判定する)。
+    # parent 参照は _validate_group_seeds で実在検証済みのためチェーン走査は必ず終端する
+    page_parent: dict[str, str | None] = {p["slug"]: p.get("parent") for p in pages}
+
+    def page_is_hidden(slug: str) -> bool:
+        cur: str | None = slug
+        while cur is not None:
+            if (overrides.get(cur) or {}).get("hide"):
+                return True
+            cur = page_parent.get(cur)
+        return False
+
     for page in pages:
+        if page_is_hidden(page["slug"]):
+            continue
         cache = cache_dir / f"{page['slug']}.json"
         if not cache.exists():
             errors.append(f"groups: wiki キャッシュがありません: {cache.name}")
@@ -453,7 +471,9 @@ def import_groups(
                 if name is not None:
                     mem.append((name, "danbooru_wiki"))
 
-    # seeds の add / remove を適用する(hide は add_group で処理済み)
+    # seeds の add / remove を適用する
+    # (見出し単位の hide は add_group、ページ単位の hide とその配下カスケードは
+    # page_is_hidden で処理済み)
     for slug, ov in overrides.items():
         if slug not in groups:
             if not ov.get("hide"):
@@ -490,13 +510,16 @@ def import_groups(
         deduped[slug] = rows
 
     # メンバー 0 のグループを除外する。メンバーを持つノードの祖先は根まで遡って残す
-    # (ハブページ: 直下メンバーなし・子グループのみ、が中間に挟まっても消えないように)
+    # (ハブページ: 直下メンバーなし・子グループのみ、が中間に挟まっても消えないように)。
+    # groups に存在しない slug(hide 等で除外済み)は kept に混入させない
+    # (dangling parent_slug の INSERT・戻り値件数の水増しを防ぐ)
     kept = {slug for slug, mem in deduped.items() if mem}
     parent_of = {row["slug"]: row["parent"] for row in groups.values()}
     for slug in list(kept):
         cur = parent_of.get(slug)
         while cur is not None and cur not in kept:
-            kept.add(cur)
+            if cur in groups:
+                kept.add(cur)
             cur = parent_of.get(cur)
 
     conn.execute("DELETE FROM tag_group_members")
