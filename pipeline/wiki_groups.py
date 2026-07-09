@@ -6,7 +6,13 @@
 """
 from __future__ import annotations
 
+import json
 import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 # h4#anchor. 形式のアンカーも許容する(dtext 見出し)
 _HEADING_RE = re.compile(r"^h([1-6])(?:#[^.]*)?\.\s*(.*\S)\s*$")
@@ -15,6 +21,11 @@ _LINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
 _SKIP_PREFIXES = (
     "tag group:", "tag_group:", "list of", "howto:", "about:", "help:", "pool #", "http",
 )
+
+# 記述的な bot 型 UA(Danbooru は偽ブラウザ UA を Cloudflare でブロックする)
+UA = "sd-prompt-studio-pipeline/1.0 (tag group sync)"
+WIKI_URL = "https://danbooru.donmai.us/wiki_pages/{}.json"
+FETCH_INTERVAL_SEC = 1.0
 
 
 def slugify(text: str) -> str:
@@ -47,3 +58,46 @@ def parse_sections(body: str) -> list[dict]:
                 continue
             sections[-1]["tags"].append(target.lower())
     return sections
+
+
+def resolve_wiki_pages(
+    pages: list[tuple[str, str]], cache_dir: Path, offline: bool
+) -> dict[str, Path]:
+    """[(slug, ページタイトル)] を取得し {slug: キャッシュ JSON パス} を返す。
+
+    - キャッシュ済み({slug}.json)は再ダウンロードしない。offline でキャッシュ欠落は明確なエラー
+    - HTTP エラー(404 = seeds のタイトル誤り、403 = Cloudflare)はページ名付きで失敗させる
+    - 連続取得は FETCH_INTERVAL_SEC 空ける(上流負荷への配慮)
+    """
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    out: dict[str, Path] = {}
+    for slug, title in pages:
+        dest = cache_dir / f"{slug}.json"
+        if not dest.exists():
+            if offline:
+                raise FileNotFoundError(
+                    f"wiki キャッシュがありません: {dest}(--offline を外してください)"
+                )
+            url = WIKI_URL.format(urllib.parse.quote(title.replace(" ", "_"), safe=""))
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - 固定 https ホスト
+                    raw = resp.read()
+            except urllib.error.URLError as e:
+                # HTTPError(404=タイトル誤り/403=Cloudflare)もネットワーク断もページ名付きで報告する
+                detail = getattr(e, "code", None) or getattr(e, "reason", e)
+                raise FileNotFoundError(
+                    f"wiki ページを取得できません({detail}): {title}"
+                ) from e
+            try:
+                json.loads(raw)  # 妥当な JSON であることを確認してから保存する
+            except json.JSONDecodeError as e:
+                raise FileNotFoundError(
+                    f"wiki 応答が JSON ではありません(Cloudflare ブロックの可能性): {title}"
+                ) from e
+            tmp = dest.with_suffix(".part")
+            tmp.write_bytes(raw)
+            tmp.replace(dest)
+            time.sleep(FETCH_INTERVAL_SEC)
+        out[slug] = dest
+    return out

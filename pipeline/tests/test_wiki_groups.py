@@ -1,4 +1,7 @@
 """wiki_groups の dtext パーステスト。"""
+import json
+from pathlib import Path
+
 import pytest
 
 import wiki_groups
@@ -69,3 +72,23 @@ def test_1行に複数リンクがあってもすべて拾う():
 )
 def test_slugifyは決定的で安定した英数字slugを返す(text, expected):
     assert wiki_groups.slugify(text) == expected
+
+
+def test_キャッシュ済みならネットワークに触れず返す(tmp_path, monkeypatch):
+    (tmp_path / "hair.json").write_text(
+        json.dumps({"title": "tag_group:hair", "body": "h4. A\n* [[black hair]]"}),
+        encoding="utf-8",
+    )
+
+    def boom(*args, **kwargs):  # noqa: ANN002, ANN003
+        raise AssertionError("ネットワークアクセスしてはいけない")
+
+    monkeypatch.setattr(wiki_groups.urllib.request, "urlopen", boom)
+    out = wiki_groups.resolve_wiki_pages([("hair", "tag group:hair")], tmp_path, offline=False)
+
+    assert out == {"hair": tmp_path / "hair.json"}
+
+
+def test_オフラインでキャッシュが無ければ明確なエラー(tmp_path):
+    with pytest.raises(FileNotFoundError, match="キャッシュ"):
+        wiki_groups.resolve_wiki_pages([("hair", "tag group:hair")], tmp_path, offline=True)
