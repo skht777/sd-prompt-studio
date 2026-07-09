@@ -1,13 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { slotSeedsOptions } from "../hooks/api/presets";
+import { useCatalogStore } from "../stores/catalogStore";
 import { useSlotStore } from "../stores/slotStore";
-import { EDITABLE_SLOTS } from "../types/slots";
+import type { AxisFilter } from "../types/catalog";
+import { EDITABLE_SLOTS, SLOT_LABELS } from "../types/slots";
 import type { SlotAxis } from "../types/slots";
 import { ExpressionDesigner } from "./ExpressionDesigner";
 import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
 import { StyleDesigner } from "./StyleDesigner";
+
+// スロット軸 → カタログのブラウズ軸(グループを持つコンテンツ軸のみ。
+// expression/style は専用デザイナーが主導線、other は初回グループ被覆なしのため対象外)
+const BROWSABLE_AXES: Partial<Record<SlotAxis, AxisFilter>> = {
+  appearance: "appearance",
+  attire: "attire",
+  activity: "activity",
+  nsfw_act: "nsfw_act",
+  framing: "framing",
+  location: "location",
+  time_weather: "time_weather",
+};
 
 // スロットボード: 13 編集軸 + 品質(読取専用) + negative(手動追加)の15セクション(M2 設計 §4)
 export function SlotBoard() {
@@ -17,6 +31,7 @@ export function SlotBoard() {
   const replaceSlot = useSlotStore((s) => s.replaceSlot);
   const moveUp = useSlotStore((s) => s.moveUp);
   const moveDown = useSlotStore((s) => s.moveDown);
+  const browseAxis = useCatalogStore((s) => s.browseAxis);
   const seeds = useQuery(slotSeedsOptions());
   const [designerOpen, setDesignerOpen] = useState(false);
   const [styleDesignerOpen, setStyleDesignerOpen] = useState(false);
@@ -71,7 +86,16 @@ export function SlotBoard() {
               >
                 🎨 画風デザイナー
               </button>
-            ) : undefined
+            ) : BROWSABLE_AXES[axis] === undefined ? undefined : (
+              <button
+                type="button"
+                aria-label={`${SLOT_LABELS[axis]} をブラウズ`}
+                onClick={() => browseAxis(BROWSABLE_AXES[axis] as AxisFilter)}
+                className="cursor-pointer text-xs text-accent hover:underline"
+              >
+                🧭 探す
+              </button>
+            )
           }
         />
       ))}

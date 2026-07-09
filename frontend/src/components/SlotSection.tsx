@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { SLOT_LABELS } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
+import { TagInfoPopover } from "./TagInfoPopover";
 import { WeightPopover } from "./WeightPopover";
 
 interface SlotSectionProps {
@@ -28,6 +29,7 @@ export function SlotSection({
   headerAction,
 }: SlotSectionProps) {
   const [openWeight, setOpenWeight] = useState<string | null>(null);
+  const [openInfo, setOpenInfo] = useState<string | null>(null);
 
   return (
     <section className="border-b border-line/50 px-4 py-2" data-testid={`slot-${axis}`}>
@@ -77,6 +79,17 @@ export function SlotSection({
               </button>
               {openWeight === tag.name && (
                 <WeightPopover axis={axis} tag={tag} onClose={() => setOpenWeight(null)} />
+              )}
+              <button
+                type="button"
+                aria-label={`${tag.name} の詳細`}
+                onClick={() => setOpenInfo(openInfo === tag.name ? null : tag.name)}
+                className="cursor-pointer text-muted hover:text-fg"
+              >
+                ⓘ
+              </button>
+              {openInfo === tag.name && (
+                <TagInfoPopover name={tag.name} onClose={() => setOpenInfo(null)} />
               )}
               <button
                 type="button"
