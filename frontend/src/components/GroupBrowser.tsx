@@ -29,15 +29,14 @@ function flatten(
   const rows: BrowserRow[] = [];
   for (const node of nodes) {
     rows.push({ kind: "group", node, depth });
-    if (!expanded.has(node.slug)) {
-      continue;
-    }
-    rows.push(...flatten(node.children, expanded, members, depth + 1));
-    const hits = members.get(node.slug);
-    if (hits === undefined) {
-      rows.push({ kind: "pending", slug: node.slug, depth: depth + 1 });
-    } else {
-      rows.push(...hits.map((hit) => ({ kind: "tag" as const, hit, depth: depth + 1 })));
+    if (expanded.has(node.slug)) {
+      rows.push(...flatten(node.children, expanded, members, depth + 1));
+      const hits = members.get(node.slug);
+      if (hits === undefined) {
+        rows.push({ kind: "pending", slug: node.slug, depth: depth + 1 });
+      } else {
+        rows.push(...hits.map((hit) => ({ kind: "tag" as const, hit, depth: depth + 1 })));
+      }
     }
   }
   return rows;
@@ -86,11 +85,9 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
     const out: BrowserRow[] = [];
     for (const a of AXIS_FILTERS) {
       const forAxis = tree.filter((n) => catalogAxisToFilter(n.axis) === a);
-      if (forAxis.length === 0) {
-        continue;
+      if (forAxis.length > 0) {
+        out.push({ kind: "axis", axis: a }, ...flatten(forAxis, expandedSet, members, 0));
       }
-      out.push({ kind: "axis", axis: a });
-      out.push(...flatten(forAxis, expandedSet, members, 0));
     }
     return out;
   }, [groups.data, axis, expandedSet, members]);
@@ -111,10 +108,11 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
     const path = pathTo(groups.data, scrollTarget);
     if (path !== null && path.some((slug) => !expandedSet.has(slug))) {
       expandGroups(path);
-      return; // 展開反映後の再実行でスクロールする
+      // 展開反映後の再実行でスクロールする
+      return;
     }
     const index = rows.findIndex((r) => r.kind === "group" && r.node.slug === scrollTarget);
-    if (index >= 0) {
+    if (index !== -1) {
       virtualizer.scrollToIndex(index);
     }
     clearScrollTarget();
