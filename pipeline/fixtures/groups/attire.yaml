@@ -1,0 +1,9 @@
+axis: attire
+pages:
+  - page: "tag group:attire"
+    slug: attire
+    ja: 服装
+    ord: 1
+groups:
+  - slug: attire--uniforms
+    ja: 制服

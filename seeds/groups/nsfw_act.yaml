@@ -1,0 +1,7 @@
+axis: nsfw_act
+pages:
+  - page: "tag group:sex acts"
+    slug: sex-acts
+    ja: 性行為
+    ord: 1
+groups: []

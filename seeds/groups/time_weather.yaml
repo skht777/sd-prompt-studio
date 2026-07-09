@@ -1,0 +1,7 @@
+axis: time_weather
+pages:
+  - page: "tag group:weather"
+    slug: weather
+    ja: 天候
+    ord: 1
+groups: []
