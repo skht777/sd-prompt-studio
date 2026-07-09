@@ -254,6 +254,7 @@ def db_full(db_with_tags):
         db_with_tags, FIXTURES / "danbooru-jp.csv", FIXTURES / "danbooru-machine-jp.csv"
     )
     build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+    build_catalog.import_groups(db_with_tags, FIXTURES / "groups", FIXTURES / "wiki_groups")
     build_catalog.build_search_index(db_with_tags)
     return db_with_tags
 
@@ -440,6 +441,26 @@ def test_miniビルドはfixturesから完全なカタログを生成する(tmp_
     c.close()
 
 
+def test_miniビルドにタググループが含まれる(tmp_path):
+    out = tmp_path / "catalog-mini.sqlite"
+    errors = build_catalog.build(
+        out, mini=True, stats_db=None, cache_dir=tmp_path / "cache", offline=True
+    )
+
+    assert errors == []
+    conn = sqlite3.connect(out)
+    try:
+        slugs = {r[0] for r in conn.execute("SELECT slug FROM tag_groups")}
+        assert "attire--uniforms" in slugs
+        assert "face--smile" in slugs
+        n = conn.execute("SELECT COUNT(*) FROM tag_group_members").fetchone()[0]
+        assert n >= 4  # school uniform / serafuku / smile / gentle smile / blush
+        meta = dict(conn.execute("SELECT key, value FROM meta"))
+        assert int(meta["count_tag_groups"]) >= 3
+    finally:
+        conn.close()
+
+
 def test_miniビルドは決定論的で再実行しても同内容(tmp_path):
     out1, out2 = tmp_path / "a.sqlite", tmp_path / "b.sqlite"
     build_catalog.main(["--mini", "--out", str(out1)])
@@ -475,6 +496,10 @@ def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_pat
             "manual_jp": fixtures / "danbooru-jp.csv",
             "machine_jp": fixtures / "danbooru-machine-jp.csv",
         },
+    )
+    # 本番グループ取り込みはこのテストの関心事ではないため wiki 取得をネットワークに触れさせない
+    monkeypatch.setattr(
+        build_catalog.wiki_groups, "resolve_wiki_pages", lambda pages, cache_dir, offline: {}
     )
 
     rc = build_catalog.main(["--out", str(tmp_path / "c.sqlite")])
@@ -517,6 +542,10 @@ def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkey
             "manual_jp": fixtures / "danbooru-jp.csv",
             "machine_jp": fixtures / "danbooru-machine-jp.csv",
         },
+    )
+    # 本番グループ取り込みはこのテストの関心事ではないため wiki 取得をネットワークに触れさせない
+    monkeypatch.setattr(
+        build_catalog.wiki_groups, "resolve_wiki_pages", lambda pages, cache_dir, offline: {}
     )
     out = tmp_path / "catalog.sqlite"
 

@@ -554,6 +554,9 @@ SCALE_FLOORS = {
     # 計画時の 20,000 は別ソース(エイリアス専用 DB)の件数で過大だったため実態に補正
     "aliases": 15_000,
     "translations": 90_000,
+    # M3.5: 初期キュレーション(seeds/groups 12ページ)の実測に対する保守的な下限
+    "tag_groups": 30,
+    "tag_group_members": 500,
 }
 AXIS_FLOOR = 3_000  # axis 付きタグ数(--stats-db 指定時のみ検査)
 
@@ -587,6 +590,8 @@ def write_build_meta(conn: sqlite3.Connection, mini: bool) -> None:
         ("count_tags", str(_count(conn, "tags"))),
         ("count_aliases", str(_count(conn, "aliases"))),
         ("count_translations", str(_count(conn, "translations"))),
+        ("count_tag_groups", str(_count(conn, "tag_groups"))),
+        ("count_tag_group_members", str(_count(conn, "tag_group_members"))),
     ]
     conn.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", rows)
     conn.commit()
@@ -628,10 +633,24 @@ def build(
         import_tags(conn, sources["danbooru"])
         import_translations(conn, sources["manual_jp"], sources["machine_jp"])
         import_axis(conn, stats_db=stats_db, axis_csv=axis_csv)
+        # タググループ(spec-tag-discovery §4)。mini は fixtures のキャッシュのみ使う
+        if mini:
+            groups_seed_dir = FIXTURES_DIR / "groups"
+            groups_cache = FIXTURES_DIR / "wiki_groups"
+        else:
+            groups_seed_dir = SEEDS_DIR / "groups"
+            groups_cache = cache_dir / "wiki_groups"
+            group_pages, _ = _load_group_seeds(groups_seed_dir)
+            wiki_groups.resolve_wiki_pages(
+                [(p["slug"], p["page"]) for p in group_pages], groups_cache, offline
+            )
+        _, group_errors = import_groups(conn, groups_seed_dir, groups_cache)
         build_search_index(conn)
         # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
         seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)
-        errors = seed_errors + check_scale(conn, mini, axis_expected=stats_db is not None)
+        errors = group_errors + seed_errors + check_scale(
+            conn, mini, axis_expected=stats_db is not None
+        )
         if not errors:
             write_build_meta(conn, mini)
             # 再現性の証跡: 入力ファイルのハッシュを meta に記録
