@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatPostCount } from "../utils/format";
 import { TagInfoPopover } from "./TagInfoPopover";
 
@@ -25,6 +25,7 @@ export function TagRow({
   indent = 0,
 }: TagRowProps) {
   const [infoOpen, setInfoOpen] = useState(false);
+  const infoBtnRef = useRef<HTMLButtonElement>(null);
   return (
     <div
       className="group absolute inset-x-0 flex cursor-pointer items-center border-t border-line/50 text-sm hover:bg-s2"
@@ -47,9 +48,11 @@ export function TagRow({
         <span className="ml-auto font-mono text-xs text-muted">{formatPostCount(postCount)}</span>
       </button>
       {/* ⓘ 領域とポップオーバーは行クリック=投入の対象外。stopPropagation で外側 div への
-          誤発火(グループチップのブラウズジャンプ等)を防ぐ */}
-      <div className="relative pr-2" onClick={(e) => e.stopPropagation()}>
+          誤発火(グループチップのブラウズジャンプ等)を防ぐ。ポップオーバーは body 直下へ
+          Portal されるが、React ツリー上はこの div を親とするため合成イベントもここで止まる */}
+      <div className="pr-2" onClick={(e) => e.stopPropagation()}>
         <button
+          ref={infoBtnRef}
           type="button"
           aria-label={`${name} の詳細`}
           onClick={() => setInfoOpen((v) => !v)}
@@ -57,7 +60,9 @@ export function TagRow({
         >
           ⓘ
         </button>
-        {infoOpen && <TagInfoPopover name={name} onClose={() => setInfoOpen(false)} />}
+        {infoOpen && (
+          <TagInfoPopover name={name} anchorRef={infoBtnRef} onClose={() => setInfoOpen(false)} />
+        )}
       </div>
     </div>
   );
