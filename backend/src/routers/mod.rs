@@ -1,5 +1,6 @@
 pub mod compose;
 pub mod decompose;
+pub mod groups;
 pub mod health;
 pub mod loras;
 pub mod presets;

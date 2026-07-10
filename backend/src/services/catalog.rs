@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -50,6 +50,28 @@ pub struct TagDetail {
     pub category: i64,
     pub post_count: i64,
     pub aliases: Vec<String>,
+    pub groups: Vec<TagGroupRef>,
+}
+
+/// タグが属するグループへの参照(TagDetail.groups / 横歩きの入口)
+#[derive(Debug, Serialize)]
+pub struct TagGroupRef {
+    pub slug: String,
+    pub label: String,
+    pub axis: String,
+}
+
+/// タググループのツリーノード(GET /api/groups のレスポンス要素)
+#[derive(Debug, Serialize)]
+pub struct TagGroupNode {
+    pub slug: String,
+    pub parent_slug: Option<String>,
+    pub axis: String,
+    /// `label_ja` 優先、無ければ `label_en`
+    pub label: String,
+    /// 直下メンバー数(子グループ分は含まない)
+    pub tag_count: i64,
+    pub children: Vec<TagGroupNode>,
 }
 
 /// catalog.sqlite への読み取り専用アクセサ。
@@ -159,6 +181,7 @@ impl Catalog {
                     category: row.get(4)?,
                     post_count: row.get(5)?,
                     aliases: Vec::new(),
+                    groups: Vec::new(),
                 })
             },
         );
@@ -172,6 +195,26 @@ impl Catalog {
         detail.aliases = stmt
             .query_map([&canonical], |r| r.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
+
+        // 所属グループ(横歩きの入口)。旧 catalog では空で縮退する
+        if has_tag_groups(&conn)? {
+            let mut stmt = conn.prepare(
+                "SELECT g.slug, COALESCE(g.label_ja, g.label_en), g.axis
+                 FROM tag_group_members m
+                 JOIN tag_groups g ON g.slug = m.group_slug
+                 WHERE m.tag = ?1
+                 ORDER BY g.ord, g.slug",
+            )?;
+            detail.groups = stmt
+                .query_map([&canonical], |r| {
+                    Ok(TagGroupRef {
+                        slug: r.get(0)?,
+                        label: r.get(1)?,
+                        axis: r.get(2)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+        }
         Ok(Some(detail))
     }
 
@@ -226,6 +269,80 @@ impl Catalog {
             by_popularity,
         })
     }
+
+    /// グループツリーを返す(spec-tag-discovery §6)。
+    /// - axis はカタログ UI の語彙(`other` は `other_content` へ変換)。未知は `UnknownAxis`
+    /// - `label_ja` 優先で label を解決し、ord 順に兄弟を並べる
+    /// - `tag_groups` テーブルを持たない旧 catalog では空配列で縮退する
+    pub fn list_groups(&self, axis: Option<&str>) -> Result<Vec<TagGroupNode>, CatalogError> {
+        let axis_value = axis.map(group_axis_value).transpose()?;
+        let conn = self.open()?;
+        if !has_tag_groups(&conn)? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = conn.prepare(
+            "SELECT g.slug, g.parent_slug, g.axis, COALESCE(g.label_ja, g.label_en),
+                    (SELECT COUNT(*) FROM tag_group_members m WHERE m.group_slug = g.slug)
+             FROM tag_groups g
+             WHERE ?1 IS NULL OR g.axis = ?1
+             ORDER BY g.ord, g.slug",
+        )?;
+        let flat = stmt
+            .query_map(rusqlite::params![axis_value], |r| {
+                Ok(TagGroupNode {
+                    slug: r.get(0)?,
+                    parent_slug: r.get(1)?,
+                    axis: r.get(2)?,
+                    label: r.get(3)?,
+                    tag_count: r.get(4)?,
+                    children: Vec::new(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(build_group_tree(flat))
+    }
+
+    /// グループの直下メンバーを `post_count` 降順で返す(spec-tag-discovery §6)。
+    /// - グループ不在(旧 catalog の縮退含む)は None(ルーターで 404)
+    /// - wiki 掲載順は DB の ord に保持されるが、既定の並びは実用優先で post 数順
+    pub fn group_members(&self, slug: &str) -> Result<Option<Vec<TagHit>>, CatalogError> {
+        let conn = self.open()?;
+        if !has_tag_groups(&conn)? {
+            return Ok(None);
+        }
+        let exists = conn
+            .query_row("SELECT 1 FROM tag_groups WHERE slug = ?1", [slug], |_| {
+                Ok(())
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Ok(None);
+        }
+        // HIT_COLUMNS は検索用の ja_norm 列(7列目)を含むが、ここでは未使用(列定数の共有を優先)
+        let sql = format!(
+            "SELECT {HIT_COLUMNS}
+             FROM tag_group_members m
+             JOIN tags t ON t.name = m.tag
+             LEFT JOIN translations tr ON tr.tag = t.name
+             WHERE m.group_slug = ?1
+             ORDER BY t.post_count DESC"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let hits = stmt
+            .query_map([slug], |row| {
+                Ok(TagHit {
+                    name: row.get(0)?,
+                    ja: row.get(1)?,
+                    ja_source: row.get(2)?,
+                    axis: row.get(3)?,
+                    category: row.get(4)?,
+                    post_count: row.get(5)?,
+                    matched_via: "group".to_string(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(hits))
+    }
 }
 
 /// スロット軸 → カタログ問い合わせ条件(spec-m1 §2 のマッピング表)。
@@ -248,6 +365,64 @@ fn axis_clause(axis: Option<&str>) -> Result<&'static str, CatalogError> {
         "artist" => " AND t.category = 1",
         unknown => return Err(CatalogError::UnknownAxis(unknown.to_string())),
     })
+}
+
+/// タググループ用の軸語彙(検索の `axis_clause` と同じ受理集合。値は `tag_groups.axis` の語彙)
+fn group_axis_value(axis: &str) -> Result<&'static str, CatalogError> {
+    Ok(match axis {
+        "appearance" => "appearance",
+        "expression" => "expression",
+        "attire" => "attire",
+        "activity" => "activity",
+        "nsfw_act" => "nsfw_act",
+        "framing" => "framing",
+        "location" => "location",
+        "time_weather" => "time_weather",
+        "other" => "other_content",
+        // character/artist にグループは存在しない(常に空結果になる)が、UI の軸語彙として受理する
+        "character" => "character",
+        "artist" => "artist",
+        unknown => return Err(CatalogError::UnknownAxis(unknown.to_string())),
+    })
+}
+
+/// `tag_groups` テーブルの有無(スキーマ v1 の旧 catalog への縮退判定)
+fn has_tag_groups(conn: &Connection) -> Result<bool, rusqlite::Error> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_groups'",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// フラット行(ord 順)から `parent_slug` で木を組む。
+/// 親が結果集合に無い行(軸フィルタで親が落ちた場合等)はトップ扱いにする
+fn build_group_tree(flat: Vec<TagGroupNode>) -> Vec<TagGroupNode> {
+    let slugs: HashSet<String> = flat.iter().map(|g| g.slug.clone()).collect();
+    let mut by_parent: HashMap<Option<String>, Vec<TagGroupNode>> = HashMap::new();
+    for node in flat {
+        let key = match &node.parent_slug {
+            Some(p) if slugs.contains(p) => Some(p.clone()),
+            _ => None,
+        };
+        by_parent.entry(key).or_default().push(node);
+    }
+    attach_children(None, &mut by_parent)
+}
+
+fn attach_children(
+    parent: Option<&str>,
+    by_parent: &mut HashMap<Option<String>, Vec<TagGroupNode>>,
+) -> Vec<TagGroupNode> {
+    let mut nodes = by_parent
+        .remove(&parent.map(String::from))
+        .unwrap_or_default();
+    for node in &mut nodes {
+        let slug = node.slug.clone();
+        node.children = attach_children(Some(&slug), by_parent);
+    }
+    nodes
 }
 
 fn collect_hits(
@@ -286,7 +461,7 @@ fn collect_hits(
 #[allow(non_snake_case)]
 mod tests {
     use super::*;
-    use crate::test_support::build_test_catalog;
+    use crate::test_support::{build_test_catalog, build_test_catalog_v1};
 
     #[test]
     fn カタログを読み取り専用で開ける() {
@@ -297,7 +472,7 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 9);
+        assert_eq!(n, 10);
         // 読み取り専用: 書き込みは失敗する
         assert!(conn.execute("DELETE FROM tags", []).is_err());
     }
@@ -479,6 +654,30 @@ mod tests {
     }
 
     #[test]
+    fn タグ詳細に所属グループが含まれる() {
+        let cat = build_test_catalog();
+        let d = Catalog::new(&cat.path)
+            .tag_detail("school uniform")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(d.groups.len(), 1);
+        assert_eq!(d.groups[0].slug, "attire-top--uniforms");
+        assert_eq!(d.groups[0].label, "制服");
+        assert_eq!(d.groups[0].axis, "attire");
+    }
+
+    #[test]
+    fn エイリアス名でもグループは正準タグのものが返る() {
+        let cat = build_test_catalog();
+        let d = Catalog::new(&cat.path)
+            .tag_detail("seifuku")
+            .unwrap()
+            .unwrap();
+        assert_eq!(d.groups[0].slug, "attire-top--uniforms");
+    }
+
+    #[test]
     fn エイリアス全対をロードできる() {
         let cat = build_test_catalog();
         let map = Catalog::new(&cat.path).load_aliases().unwrap();
@@ -518,5 +717,84 @@ mod tests {
     fn 空のタグ名リストは空マップを返す() {
         let cat = build_test_catalog();
         assert!(Catalog::new(&cat.path).lookup_axes(&[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn グループツリーを軸フィルタ付きで取得できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let tree = catalog.list_groups(Some("attire")).unwrap();
+
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].slug, "attire-top");
+        assert_eq!(tree[0].label, "服装"); // label_ja 優先
+        assert_eq!(tree[0].children.len(), 1);
+        let child = &tree[0].children[0];
+        assert_eq!(child.slug, "attire-top--uniforms");
+        assert_eq!(child.tag_count, 2);
+    }
+
+    #[test]
+    fn 軸未指定なら全軸のグループを返しjaが無ければenを表示する() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let tree = catalog.list_groups(None).unwrap();
+
+        let slugs: Vec<&str> = tree.iter().map(|g| g.slug.as_str()).collect();
+        assert_eq!(slugs, ["attire-top", "hair"]);
+        assert_eq!(tree[1].children[0].label, "Hair length"); // label_ja NULL → en
+    }
+
+    #[test]
+    fn グループの不明な軸フィルタはエラーになる() {
+        let cat = build_test_catalog();
+        assert!(matches!(
+            Catalog::new(&cat.path).list_groups(Some("quality")),
+            Err(CatalogError::UnknownAxis(a)) if a == "quality"
+        ));
+    }
+
+    #[test]
+    fn グループメンバーをpost数降順のTagHitで取得できる() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+
+        let hits = catalog
+            .group_members("attire-top--uniforms")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(names(&hits), ["school uniform", "serafuku"]);
+        assert_eq!(hits[0].matched_via, "group");
+        assert_eq!(hits[0].ja.as_deref(), Some("学校制服"));
+    }
+
+    #[test]
+    fn 存在しないグループはNoneを返す() {
+        let cat = build_test_catalog();
+        assert!(
+            Catalog::new(&cat.path)
+                .group_members("no-such-group")
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn 旧カタログではグループ関連が空で縮退する() {
+        let cat = build_test_catalog_v1();
+        let catalog = Catalog::new(&cat.path);
+
+        assert!(catalog.list_groups(None).unwrap().is_empty());
+        assert!(
+            catalog
+                .group_members("attire-top--uniforms")
+                .unwrap()
+                .is_none()
+        );
+        let d = catalog.tag_detail("school uniform").unwrap().unwrap();
+        assert!(d.groups.is_empty());
     }
 }

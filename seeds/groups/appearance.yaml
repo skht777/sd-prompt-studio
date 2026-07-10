@@ -1,0 +1,26 @@
+# 容姿系タググループ(出典: Danbooru wiki tag group ページ。ja ラベルは手整備)
+axis: appearance
+pages:
+  - page: "tag group:hair"
+    slug: hair
+    ja: 髪
+    ord: 1
+  - page: "tag group:hair color"
+    slug: hair-color
+    ja: 髪色
+    ord: 2
+    parent: hair
+  - page: "tag group:hair styles"
+    slug: hair-styles
+    ja: 髪型
+    ord: 3
+    parent: hair
+  - page: "tag group:eyes tags"
+    slug: eyes
+    ja: 目
+    ord: 4
+  - page: "tag group:body parts"
+    slug: body-parts
+    ja: 体
+    ord: 5
+groups: []

@@ -1,0 +1,9 @@
+# time_weather 軸(時間帯・天候・ライティング)。天候単独の Tag group ページは
+# 存在しないため(tag groups 索引 95 件を確認)、実在する Lighting を充てる
+axis: time_weather
+pages:
+  - page: "tag group:lighting"
+    slug: lighting
+    ja: ライティング
+    ord: 1
+groups: []

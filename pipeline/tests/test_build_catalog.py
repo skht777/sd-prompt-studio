@@ -1,8 +1,10 @@
 """build_catalog のテスト。DB はすべて tmp_path 上に作る。"""
+import json
 import sqlite3
 from pathlib import Path
 
 import pytest
+import yaml
 
 import build_catalog
 
@@ -33,7 +35,10 @@ def test_スキーマ初期化で全テーブルとビューが作られる(conn
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
         )
     }
-    assert {"tags", "aliases", "translations", "cooccurrence", "meta", "artists"} <= names
+    assert {
+        "tags", "aliases", "translations", "cooccurrence", "meta", "artists",
+        "tag_groups", "tag_group_members",
+    } <= names
     # FTS5 仮想テーブル
     assert "search_index" in names
 
@@ -42,7 +47,7 @@ def test_スキーマ初期化でschema_versionが記録される(conn):
     build_catalog.init_db(conn)
 
     version = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-    assert version == ("1",)
+    assert version == ("2",)
 
 
 @pytest.mark.parametrize(
@@ -250,6 +255,7 @@ def db_full(db_with_tags):
         db_with_tags, FIXTURES / "danbooru-jp.csv", FIXTURES / "danbooru-machine-jp.csv"
     )
     build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+    build_catalog.import_groups(db_with_tags, FIXTURES / "groups", FIXTURES / "wiki_groups")
     build_catalog.build_search_index(db_with_tags)
     return db_with_tags
 
@@ -436,6 +442,26 @@ def test_miniビルドはfixturesから完全なカタログを生成する(tmp_
     c.close()
 
 
+def test_miniビルドにタググループが含まれる(tmp_path):
+    out = tmp_path / "catalog-mini.sqlite"
+    errors = build_catalog.build(
+        out, mini=True, stats_db=None, cache_dir=tmp_path / "cache", offline=True
+    )
+
+    assert errors == []
+    conn = sqlite3.connect(out)
+    try:
+        slugs = {r[0] for r in conn.execute("SELECT slug FROM tag_groups")}
+        assert "attire--uniforms" in slugs
+        assert "face--smile" in slugs
+        n = conn.execute("SELECT COUNT(*) FROM tag_group_members").fetchone()[0]
+        assert n >= 4  # school uniform / serafuku / smile / gentle smile / blush
+        meta = dict(conn.execute("SELECT key, value FROM meta"))
+        assert int(meta["count_tag_groups"]) >= 3
+    finally:
+        conn.close()
+
+
 def test_miniビルドは決定論的で再実行しても同内容(tmp_path):
     out1, out2 = tmp_path / "a.sqlite", tmp_path / "b.sqlite"
     build_catalog.main(["--mini", "--out", str(out1)])
@@ -460,7 +486,33 @@ def test_miniビルドはseeds検証をスキップする(tmp_path, monkeypatch)
     assert out.exists()
 
 
-def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_path, monkeypatch):
+@pytest.fixture
+def prod_like_seeds_root(tmp_path):
+    """SEEDS_DIR を模した一時ルート(groups は fixtures をそのまま複製)。
+
+    check_scale の回帰だけを検出したいテストで使う: groups seeds エラー(wiki キャッシュ
+    欠落等)を 0 にし、rc=1 の原因を規模検証だけに絞り込む。expressions/styles/slots/rules
+    は作らない(validate_seeds は glob/.exists() で欠落ディレクトリを許容するため無害)。
+    """
+    seeds_root = tmp_path / "prod_like_seeds"
+    groups_dir = seeds_root / "groups"
+    groups_dir.mkdir(parents=True)
+    for yf in sorted((FIXTURES / "groups").glob("*.yaml")):
+        (groups_dir / yf.name).write_text(yf.read_text(encoding="utf-8"), encoding="utf-8")
+    return seeds_root
+
+
+def _populate_wiki_cache(cache_dir: Path) -> None:
+    """fixtures/wiki_groups/*.json を cache_dir/wiki_groups へ複製する。"""
+    wiki_dir = cache_dir / "wiki_groups"
+    wiki_dir.mkdir(parents=True, exist_ok=True)
+    for jf in sorted((FIXTURES / "wiki_groups").glob("*.json")):
+        (wiki_dir / jf.name).write_text(jf.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def test_本番ビルドは規模検証に失敗すると非ゼロ終了(
+    tmp_path, monkeypatch, capsys, prod_like_seeds_root
+):
     # fetch を fixtures に差し替えて『本番モードで少量データ』の状況を作る
     fixtures = Path(build_catalog.__file__).parent / "fixtures"
     monkeypatch.setattr(
@@ -472,10 +524,65 @@ def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_pat
             "machine_jp": fixtures / "danbooru-machine-jp.csv",
         },
     )
+    # 本番グループ取り込みはこのテストの関心事ではないため wiki 取得をネットワークに触れさせない
+    monkeypatch.setattr(
+        build_catalog.wiki_groups, "resolve_wiki_pages", lambda pages, cache_dir, offline: {}
+    )
+    # groups seeds エラー(実 SEEDS_DIR + 空キャッシュだと wiki キャッシュ欠落×14で常に rc=1
+    # になり check_scale の回帰を検出できない)を 0 にし、規模検証エラーだけを再現する
+    monkeypatch.setattr(build_catalog, "SEEDS_DIR", prod_like_seeds_root)
+    cache_dir = tmp_path / "cache"
+    _populate_wiki_cache(cache_dir)
 
-    rc = build_catalog.main(["--out", str(tmp_path / "c.sqlite")])
+    rc = build_catalog.main(
+        ["--out", str(tmp_path / "c.sqlite"), "--cache-dir", str(cache_dir)]
+    )
 
     assert rc == 1
+    err_lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert any("下限" in line for line in err_lines)  # check_scale の閾値未達エラー
+    assert not any("キャッシュ" in line for line in err_lines)  # groups 側のエラーは無い
+
+
+def test_不正なslugは本番ビルドでwiki取得前に弾かれる(tmp_path, monkeypatch):
+    # 本番(非 mini)分岐で slug 検証が resolve_wiki_pages(cache_dir/{slug}.json 連結・
+    # URL 構築)より前に走ることを検証する。呼ばれたら AssertionError で確実に失敗させる
+    fixtures = build_catalog.FIXTURES_DIR
+    monkeypatch.setattr(
+        build_catalog.fetch_sources,
+        "resolve_sources",
+        lambda cache_dir, offline: {
+            "danbooru": fixtures / "danbooru.csv",
+            "manual_jp": fixtures / "danbooru-jp.csv",
+            "machine_jp": fixtures / "danbooru-machine-jp.csv",
+        },
+    )
+
+    def boom(pages, cache_dir, offline):
+        raise AssertionError("resolve_wiki_pages が検証前に呼ばれた")
+
+    monkeypatch.setattr(build_catalog.wiki_groups, "resolve_wiki_pages", boom)
+
+    bad_seeds_root = tmp_path / "seeds"
+    (bad_seeds_root / "groups").mkdir(parents=True)
+    (bad_seeds_root / "groups" / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n"
+        "    slug: \"../escape\"\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(build_catalog, "SEEDS_DIR", bad_seeds_root)
+
+    errors = build_catalog.build(
+        tmp_path / "out.sqlite",
+        mini=False,
+        stats_db=None,
+        cache_dir=tmp_path / "cache",
+        offline=True,
+    )
+
+    assert any("slug" in e for e in errors)
 
 
 def test_出力ディレクトリが無くてもminiビルドが成功する(tmp_path):
@@ -503,7 +610,9 @@ def test_ビルド途中の例外でもtmpファイルが残らない(tmp_path, 
     assert not out.exists()
 
 
-def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkeypatch):
+def test_規模検証失敗時もtmpファイルが残らない(
+    tmp_path, monkeypatch, capsys, prod_like_seeds_root
+):
     fixtures = build_catalog.FIXTURES_DIR
     monkeypatch.setattr(
         build_catalog.fetch_sources,
@@ -514,10 +623,459 @@ def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkey
             "machine_jp": fixtures / "danbooru-machine-jp.csv",
         },
     )
+    # 本番グループ取り込みはこのテストの関心事ではないため wiki 取得をネットワークに触れさせない
+    monkeypatch.setattr(
+        build_catalog.wiki_groups, "resolve_wiki_pages", lambda pages, cache_dir, offline: {}
+    )
+    # groups seeds エラーを 0 にし、rc=1 の原因を規模検証だけに絞り込む(Fix7 と同じ理由)
+    monkeypatch.setattr(build_catalog, "SEEDS_DIR", prod_like_seeds_root)
+    cache_dir = tmp_path / "cache"
+    _populate_wiki_cache(cache_dir)
     out = tmp_path / "catalog.sqlite"
 
-    rc = build_catalog.main(["--out", str(out)])
+    rc = build_catalog.main(["--out", str(out), "--cache-dir", str(cache_dir)])
 
     assert rc == 1
     assert not out.with_suffix(".tmp").exists()
     assert not out.exists()
+    err_lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert any("下限" in line for line in err_lines)
+    assert not any("キャッシュ" in line for line in err_lines)
+
+
+@pytest.fixture
+def groups_env(tmp_path):
+    """import_groups 用の seeds / wiki キャッシュ一式を tmp に組み立てる。"""
+    seed_dir = tmp_path / "groups"
+    cache_dir = tmp_path / "wiki_groups"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ja: 服装\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    ja: 制服\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({
+            "title": "tag_group:attire",
+            "body": (
+                "h4. Uniforms\n"
+                "* [[school uniform]]\n"
+                "* [[Seifuku]]\n"          # エイリアス → school uniform へ名寄せ(重複除去)
+                "* [[serafuku]]\n"
+                "* [[no such attire tag]]\n"  # 未知タグ → 除外
+                "h4. Empty section\n"
+                "* [[tag group:legwear]]\n"   # タグでないリンクのみ → 空グループとして除外
+            ),
+        }),
+        encoding="utf-8",
+    )
+    return seed_dir, cache_dir
+
+
+def test_wikiセクションがグループになりメンバーはタグと突合される(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    rows = dict(db_with_tags.execute(
+        "SELECT slug, parent_slug FROM tag_groups"
+    ).fetchall())
+    # トップ = ページ、子 = 見出し。空グループ(Empty section)は出力しない
+    assert rows == {"attire": None, "attire--uniforms": "attire"}
+    assert n == 2
+    members = [r[0] for r in db_with_tags.execute(
+        "SELECT tag FROM tag_group_members WHERE group_slug = 'attire--uniforms' ORDER BY ord"
+    )]
+    # エイリアス名寄せ + 重複除去 + 未知タグ除外、wiki 掲載順を保持
+    assert members == ["school uniform", "serafuku"]
+
+
+def test_seedsのja上書きとaddとremoveが適用される(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ja: 服装\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    ja: 制服\n"
+        "    add: [smile]\n"            # 手動追加(source=seed)
+        "    remove: [serafuku]\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    ja = db_with_tags.execute(
+        "SELECT label_ja FROM tag_groups WHERE slug = 'attire--uniforms'"
+    ).fetchone()
+    assert ja == ("制服",)
+    members = {
+        r[0]: r[1]
+        for r in db_with_tags.execute(
+            "SELECT tag, source FROM tag_group_members WHERE group_slug = 'attire--uniforms'"
+        )
+    }
+    assert members == {"school uniform": "danbooru_wiki", "smile": "seed"}
+
+
+def test_seedsのaddに存在しないタグがあればエラーを返す(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    add: [zzz not a tag]\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("存在しないタグ" in e for e in errors)
+
+
+def test_hideされたグループは配下ごと取り込まれない(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    hide: true\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    slugs = [r[0] for r in db_with_tags.execute("SELECT slug FROM tag_groups")]
+    # uniforms が消えると attire 自身もメンバー 0 で除外される
+    assert slugs == []
+
+
+def test_hideされたページは子ページごと除外される(db_with_tags, tmp_path):
+    # 2ページ構成: attire(トップ、hide 指定)→ uniforms(parent: attire、メンバーあり)
+    seed_dir = tmp_path / "g4"
+    cache_dir = tmp_path / "w4"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "  - page: \"tag group:uniforms\"\n"
+        "    slug: uniforms\n"
+        "    ord: 2\n"
+        "    parent: attire\n"
+        "groups:\n"
+        "  - slug: attire\n"
+        "    hide: true\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({"title": "tag_group:attire", "body": "* [[tag group:uniforms]]\n"}),
+        encoding="utf-8",
+    )
+    (cache_dir / "uniforms.json").write_text(
+        json.dumps({"title": "tag_group:uniforms", "body": "h4. School\n* [[school uniform]]\n"}),
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    slugs = [r[0] for r in db_with_tags.execute("SELECT slug FROM tag_groups")]
+    # attire を hide すると子ページ uniforms(と孫 uniforms--school)も配下ごと除外される
+    assert slugs == []
+
+
+def test_wikiキャッシュ欠落はエラーとして報告する(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (cache_dir / "attire.json").unlink()
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("キャッシュ" in e for e in errors)
+
+
+def test_孫のみメンバーを持つ場合も祖先が根まで残る(db_with_tags, tmp_path):
+    # ハブページ構成: attire(直下メンバーなし)→ uniforms(parent 指定)→ セクション(メンバーあり)
+    seed_dir = tmp_path / "g3"
+    cache_dir = tmp_path / "w3"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "  - page: \"tag group:uniforms\"\n"
+        "    slug: uniforms\n"
+        "    ord: 2\n"
+        "    parent: attire\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({"title": "tag_group:attire", "body": "* [[tag group:uniforms]]\n"}),
+        encoding="utf-8",
+    )
+    (cache_dir / "uniforms.json").write_text(
+        json.dumps({"title": "tag_group:uniforms", "body": "h4. School\n* [[school uniform]]\n"}),
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    rows = dict(db_with_tags.execute("SELECT slug, parent_slug FROM tag_groups").fetchall())
+    # attire 自身はメンバー 0 だが、孫 uniforms--school 経由で根まで残る
+    assert rows == {"attire": None, "uniforms": "attire", "uniforms--school": "uniforms"}
+
+
+def test_deprecatedとpost数0のタグはメンバーに入らない(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, post_count, deprecated) VALUES('dead tag', 0, 100, 1)"
+    )
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, post_count, deprecated) VALUES('zero tag', 0, 0, 0)"
+    )
+    (cache_dir / "attire.json").write_text(
+        json.dumps({
+            "title": "tag_group:attire",
+            "body": "h4. Uniforms\n* [[school uniform]]\n* [[dead tag]]\n* [[zero tag]]\n",
+        }),
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert errors == []
+    members = [r[0] for r in db_with_tags.execute(
+        "SELECT tag FROM tag_group_members WHERE group_slug = 'attire--uniforms'"
+    )]
+    assert members == ["school uniform"]
+
+
+def test_seedsの不正なslugや未知のaxisはエラーになり取り込まれない(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "bad.yaml").write_text(
+        "axis: nope\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n"
+        "    slug: \"../escape\"\n",
+        encoding="utf-8",
+    )
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert n == 0
+    assert any("slug" in e for e in errors)
+    assert any("axis" in e for e in errors)
+
+
+def test_removeがどのメンバーにも一致しなければエラーになる(db_with_tags, groups_env):
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--uniforms\n"
+        "    remove: [classroom]\n",   # 実在タグだがこのグループのメンバーではない
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("remove" in e for e in errors)
+
+
+def test_parentの循環はエラーになる(db_with_tags, tmp_path):
+    # 自己参照(slug: a の parent が a 自身)。page_is_hidden 相当の while 走査が
+    # ハングせずエラーを返すこと自体がこのテストの主眼
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "cyclic.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:a\"\n"
+        "    slug: a\n"
+        "    ord: 1\n"
+        "    parent: a\n",
+        encoding="utf-8",
+    )
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, tmp_path / "wiki_groups")
+
+    assert n == 0
+    assert any("循環" in e for e in errors)
+
+
+# --- _validate_group_seeds / _load_group_seeds 単体テスト(code review 指摘の修正) ---
+
+
+def test_slugに改行が含まれる場合はエラーになる():
+    # "$" は文字列末尾の改行の直前にもマッチするため、re.match のままだと
+    # "attire\n" のような末尾改行入り slug を素通りさせてしまう
+    pages = [{"slug": "attire\n", "axis": "attire", "parent": None}]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert any("slug" in e for e in errors)
+
+
+def test_宣言slugにダブルハイフンを含むとエラーになる():
+    # "--" は見出し由来slug( "{page}--{heading}" )の区切りのため、
+    # ページ宣言 slug 自体に含まれると衝突しうる
+    pages = [{"slug": "attire--uniforms", "axis": "attire", "parent": None}]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert any("--" in e for e in errors)
+
+
+def test_本番seedsとfixturesの宣言slugにダブルハイフンを含まない(tmp_path):
+    for root in (build_catalog.SEEDS_DIR / "groups", FIXTURES / "groups"):
+        for yf in sorted(root.glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
+            for p in data.get("pages") or []:
+                assert "--" not in p["slug"], f"{yf.name}: {p['slug']}"
+
+
+def test_parentとaxisが異なる場合はエラーになる():
+    pages = [
+        {"slug": "attire", "axis": "attire", "parent": None},
+        {"slug": "expr", "axis": "expression", "parent": "attire"},
+    ]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert any("axis" in e and "parent" in e for e in errors)
+
+
+def test_parentとaxisが一致する場合はエラーにならない():
+    pages = [
+        {"slug": "attire", "axis": "attire", "parent": None},
+        {"slug": "attire-child", "axis": "attire", "parent": "attire"},
+    ]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert errors == []
+
+
+def test_load_group_seedsはpageのslug欠落をファイル名付きエラーとして報告する(tmp_path):
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n",  # slug 欠落
+        encoding="utf-8",
+    )
+
+    pages, overrides, errors = build_catalog._load_group_seeds(seed_dir)
+
+    assert pages == []
+    assert overrides == {}
+    assert any("slug" in e and "bad.yaml" in e for e in errors)
+
+
+def test_load_group_seedsはpageのpage欠落をファイル名付きエラーとして報告する(tmp_path):
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - slug: x\n",  # page 欠落
+        encoding="utf-8",
+    )
+
+    pages, overrides, errors = build_catalog._load_group_seeds(seed_dir)
+
+    assert pages == []
+    assert any("page" in e and "bad.yaml" in e for e in errors)
+
+
+def test_load_group_seedsはgroupsのslug欠落をファイル名付きエラーとして報告する(tmp_path):
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n"
+        "    slug: x\n"
+        "groups:\n"
+        "  - ja: 名無し\n",  # slug 欠落
+        encoding="utf-8",
+    )
+
+    pages, overrides, errors = build_catalog._load_group_seeds(seed_dir)
+
+    assert overrides == {}
+    assert any("slug" in e and "bad.yaml" in e for e in errors)
+
+
+def test_seedsのキー欠落はimport_groupsでクラッシュせずエラーになる(db_with_tags, tmp_path):
+    seed_dir = tmp_path / "groups"
+    cache_dir = tmp_path / "wiki_groups"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n",  # slug 欠落
+        encoding="utf-8",
+    )
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert n == 0
+    assert any("slug" in e for e in errors)
+
+
+def test_存在しないslugへのhideはタイポとしてエラーになる(db_with_tags, groups_env):
+    # groups_env の attire.json は見出し "Uniforms" / "Empty section" のみを持つため
+    # "attire--typo" は正当な hide 対象(見出しslug・hideされたページ配下)になりえない
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--typo\n"
+        "    hide: true\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("上書き対象のグループがありません" in e for e in errors)

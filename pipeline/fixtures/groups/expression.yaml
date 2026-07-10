@@ -1,0 +1,7 @@
+axis: expression
+pages:
+  - page: "tag group:face tags"
+    slug: face
+    ja: 表情・顔
+    ord: 1
+groups: []

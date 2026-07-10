@@ -1,25 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { tagSearchOptions } from "../hooks/api/tags";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
-import { AXIS_FILTERS } from "../types/catalog";
-import type { AxisFilter, TagHit } from "../types/catalog";
-import { formatPostCount } from "../utils/format";
-
-const AXIS_LABELS: Record<AxisFilter, string> = {
-  appearance: "容姿",
-  expression: "表情",
-  attire: "服装",
-  activity: "行為",
-  nsfw_act: "NSFW",
-  framing: "構図",
-  location: "場所",
-  time_weather: "時間",
-  other: "その他",
-  character: "キャラ",
-  artist: "画風",
-};
+import { useCatalogStore } from "../stores/catalogStore";
+import { AXIS_FILTERS, AXIS_LABELS } from "../types/catalog";
+import type { TagHit } from "../types/catalog";
+import { GroupBrowser } from "./GroupBrowser";
+import { TagRow } from "./TagRow";
 
 const ROW_HEIGHT = 40;
 
@@ -29,20 +17,15 @@ interface TagCatalogProps {
 }
 
 export function TagCatalog({ onSelect }: TagCatalogProps) {
-  const [query, setQuery] = useState("");
-  const [axis, setAxis] = useState<AxisFilter | null>(null);
+  const query = useCatalogStore((s) => s.query);
+  const setQuery = useCatalogStore((s) => s.setQuery);
+  const axis = useCatalogStore((s) => s.axis);
+  const setAxis = useCatalogStore((s) => s.setAxis);
   const debouncedQuery = useDebouncedValue(query, 300);
-  const search = useQuery(tagSearchOptions(debouncedQuery, axis));
-  const hits = search.data ?? [];
-
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: hits.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    // scroll 要素の実測が入るまでの初期矩形(jsdom の実測 0 はテスト側で offset をスタブして補う)
-    initialRect: { width: 290, height: 600 },
-  });
+  // モードは生の query から導出(spec-tag-discovery §7.1): 空 = ブラウズ / 非空 = 検索。
+  // debouncedQuery ではなく query で判定することで、openGroup/browseAxis の同期的な
+  // query="" が即座にブラウズへ切り替わる(フェッチ自体は debouncedQuery で従来どおり抑制する)
+  const isBrowse = query.trim() === "";
 
   return (
     <aside className="flex h-full flex-col border-r border-line bg-s1">
@@ -69,38 +52,56 @@ export function TagCatalog({ onSelect }: TagCatalogProps) {
           </button>
         ))}
       </div>
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
-          {virtualizer.getVirtualItems().map((row) => {
-            const hit = hits[row.index];
-            return (
-              <button
-                key={hit.name}
-                type="button"
-                onClick={() => onSelect(hit)}
-                className="absolute inset-x-0 flex w-full cursor-pointer items-center gap-2 border-t border-line/50 px-3 text-left text-sm hover:bg-s2"
-                style={{ height: ROW_HEIGHT, transform: `translateY(${row.start}px)` }}
-              >
-                <span className="truncate font-mono">{hit.name}</span>
-                {hit.ja !== null && (
-                  <span className="truncate text-xs text-muted">
-                    {hit.ja}
-                    {hit.ja_source === "machine" && (
-                      <span className="ml-1 rounded border border-line px-0.5 text-[9px]">機</span>
-                    )}
-                  </span>
-                )}
-                <span className="ml-auto font-mono text-xs text-muted">
-                  {formatPostCount(hit.post_count)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {search.isSuccess && hits.length === 0 && debouncedQuery.trim() !== "" && (
-          <p className="p-4 text-xs text-muted">該当するタグがありません</p>
-        )}
-      </div>
+      {isBrowse ? (
+        <GroupBrowser onSelect={onSelect} />
+      ) : (
+        <SearchResults query={debouncedQuery} onSelect={onSelect} />
+      )}
     </aside>
+  );
+}
+
+interface SearchResultsProps {
+  query: string;
+  onSelect: (hit: TagHit) => void;
+}
+
+// 検索モードの結果リスト(従来挙動。仮想スクロール + TagRow)
+function SearchResults({ query, onSelect }: SearchResultsProps) {
+  const axis = useCatalogStore((s) => s.axis);
+  const search = useQuery(tagSearchOptions(query, axis));
+  const hits = search.data ?? [];
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: hits.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    // scroll 要素の実測が入るまでの初期矩形(jsdom の実測 0 はテスト側で offset をスタブして補う)
+    initialRect: { width: 290, height: 600 },
+  });
+
+  return (
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((row) => {
+          const hit = hits[row.index];
+          return (
+            <TagRow
+              key={hit.name}
+              name={hit.name}
+              ja={hit.ja}
+              jaSource={hit.ja_source}
+              postCount={hit.post_count}
+              onSelect={() => onSelect(hit)}
+              style={{ height: ROW_HEIGHT, transform: `translateY(${row.start}px)` }}
+            />
+          );
+        })}
+      </div>
+      {search.isSuccess && hits.length === 0 && query.trim() !== "" && (
+        <p className="p-4 text-xs text-muted">該当するタグがありません</p>
+      )}
+    </div>
   );
 }

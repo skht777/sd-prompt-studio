@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { SLOT_LABELS } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
+import { TagInfoPopover } from "./TagInfoPopover";
 import { WeightPopover } from "./WeightPopover";
 
 interface SlotSectionProps {
@@ -28,6 +29,7 @@ export function SlotSection({
   headerAction,
 }: SlotSectionProps) {
   const [openWeight, setOpenWeight] = useState<string | null>(null);
+  const [openInfo, setOpenInfo] = useState<string | null>(null);
 
   return (
     <section className="border-b border-line/50 px-4 py-2" data-testid={`slot-${axis}`}>
@@ -80,6 +82,17 @@ export function SlotSection({
               )}
               <button
                 type="button"
+                aria-label={`${tag.name} の詳細`}
+                onClick={() => setOpenInfo(openInfo === tag.name ? null : tag.name)}
+                className="cursor-pointer text-muted hover:text-fg"
+              >
+                ⓘ
+              </button>
+              {openInfo === tag.name && (
+                <TagInfoPopover name={tag.name} onClose={() => setOpenInfo(null)} />
+              )}
+              <button
+                type="button"
                 aria-label={`${tag.name} を上へ`}
                 disabled={i === 0}
                 onClick={() => onMoveUp(axis, i)}
@@ -99,7 +112,18 @@ export function SlotSection({
               <button
                 type="button"
                 aria-label={`${tag.name} を削除`}
-                onClick={() => onRemove(axis, tag.name)}
+                onClick={() => {
+                  // 削除対象タグ名でポップオーバーが開いていれば先に閉じる。
+                  // 閉じずに onRemove だけ呼ぶと、同名タグを再追加した際に
+                  // 操作なしでポップオーバーが再表示されてしまう(state が tag.name 一致のまま残るため)
+                  if (openWeight === tag.name) {
+                    setOpenWeight(null);
+                  }
+                  if (openInfo === tag.name) {
+                    setOpenInfo(null);
+                  }
+                  onRemove(axis, tag.name);
+                }}
                 className="cursor-pointer text-muted hover:text-error"
               >
                 ×

@@ -1,0 +1,7 @@
+axis: activity
+pages:
+  - page: "tag group:posture"
+    slug: posture
+    ja: 姿勢
+    ord: 1
+groups: []

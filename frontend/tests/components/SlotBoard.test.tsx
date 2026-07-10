@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotBoard } from "../../src/components/SlotBoard";
+import { useCatalogStore } from "../../src/stores/catalogStore";
 import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
 
 function json(body: unknown) {
@@ -33,6 +34,19 @@ function stubApi() {
       if (url.includes("/api/seeds/slots")) {
         return json({ subject: ["1girl", "solo"], rating: ["general", "explicit"] });
       }
+      // タグ詳細ポップオーバー(TagInfoPopover)向け: /api/tags/{name} は DETAIL を返す
+      if (url.includes("/api/tags/")) {
+        return json({
+          name: "school uniform",
+          ja: "学校制服",
+          ja_source: "manual",
+          axis: "attire",
+          category: 0,
+          post_count: 832_265,
+          aliases: [],
+          groups: [],
+        });
+      }
       return json({});
     }),
   );
@@ -51,6 +65,7 @@ function renderBoard() {
 describe("SlotBoard", () => {
   beforeEach(() => {
     useSlotStore.setState({ slots: emptySlots(), modelId: null });
+    useCatalogStore.setState({ query: "", axis: null, expandedGroups: [], scrollTarget: null });
   });
 
   it("15スロットのセクションを固定表示する", async () => {
@@ -138,5 +153,86 @@ describe("SlotBoard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "b を上へ" }));
     expect(useSlotStore.getState().slots.attire.map((t) => t.name)).toEqual(["b", "a"]);
+  });
+
+  it("コンテンツ軸のヘッダの探すでカタログがその軸のブラウズになる", async () => {
+    // 既存ヘルパ
+    renderBoard();
+
+    fireEvent.click(screen.getByRole("button", { name: "容姿 をブラウズ" }));
+
+    const s = useCatalogStore.getState();
+    expect(s.query).toBe("");
+    expect(s.axis).toBe("appearance");
+  });
+
+  it("チップのⓘでタグ詳細ポップオーバーが開く", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), attire: [{ name: "school uniform" }] },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            name: "school uniform",
+            ja: "学校制服",
+            ja_source: "manual",
+            axis: "attire",
+            category: 0,
+            post_count: 832_265,
+            aliases: [],
+            groups: [],
+          }),
+      }),
+    );
+    renderBoard();
+
+    fireEvent.click(screen.getByRole("button", { name: "school uniform の詳細" }));
+
+    expect(await screen.findByText(/学校制服/u)).toBeInTheDocument();
+  });
+
+  it("ⓘで開いたタグを削除して同名タグを再追加してもポップオーバーが再表示されない", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), attire: [{ name: "school uniform" }] },
+    });
+    renderBoard();
+
+    fireEvent.click(await screen.findByRole("button", { name: "school uniform の詳細" }));
+    expect(await screen.findByText(/学校制服/u)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "school uniform を削除" }));
+    expect(useSlotStore.getState().slots.attire).toHaveLength(0);
+
+    act(() => {
+      useSlotStore.getState().addTag("attire", "school uniform");
+    });
+    expect(
+      await screen.findByRole("button", { name: "school uniform の詳細" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/学校制服/u)).not.toBeInTheDocument();
+  });
+
+  it("重みポップオーバーを開いたタグを削除して同名タグを再追加してもポップオーバーが再表示されない", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), attire: [{ name: "school uniform" }] },
+    });
+    renderBoard();
+
+    fireEvent.click(await screen.findByRole("button", { name: "school uniform の重みを編集" }));
+    expect(screen.getByRole("slider")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "school uniform を削除" }));
+    expect(useSlotStore.getState().slots.attire).toHaveLength(0);
+
+    act(() => {
+      useSlotStore.getState().addTag("attire", "school uniform");
+    });
+    expect(
+      await screen.findByRole("button", { name: "school uniform の重みを編集" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   });
 });

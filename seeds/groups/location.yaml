@@ -1,0 +1,7 @@
+axis: location
+pages:
+  - page: "tag group:locations"
+    slug: locations
+    ja: 場所
+    ord: 1
+groups: []

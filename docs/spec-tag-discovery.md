@@ -24,8 +24,10 @@ M4 着手前のドッグフーディングで、この「検索によらない�
 - **マイルストーン**: M3.5 として M4(共起サジェスト等)の前に単独で実施
 - **重要度**: S(catalog スキーマ変更)→ 06_planning に従い /code-review 必須
 
-表情・画風は専用デザイナーが既にディスカバリーを担うため、本機能の主対象は
-appearance / attire / location / framing / activity / nsfw_act / time_weather / other_content。
+画風は専用デザイナーが既にディスカバリーを担うため対象外とし、本機能の主対象は
+appearance / attire / location / framing / activity / nsfw_act / time_weather / expression
+(expression は表情デザイナーが主導線だが、カタログブラウズでの被覆のため wiki 階層も持つ)。
+other_content は初回対象外(被覆する wiki ページがないため。第 2 弾の拡張割当で補う)。
 
 ## 3. データモデル
 
@@ -33,7 +35,8 @@ appearance / attire / location / framing / activity / nsfw_act / time_weather / 
 
 ```sql
 tag_groups(
-  slug TEXT PRIMARY KEY,        -- 例 "hair-color"。wiki ページ名・見出しから生成(再ビルドで安定)
+  slug TEXT PRIMARY KEY,        -- 例 "hair"(ページ) / "hair--hair-color"(ページslug--見出しslug)。
+                                 -- wiki ページ名・見出しから決定的に生成(再ビルドで安定)
   parent_slug TEXT,             -- 階層(2〜3 層)。軸直下のトップグループは NULL
   axis TEXT NOT NULL,           -- 既存 9 軸のどれに属すか(カタログの軸チップと接続)
   label_en TEXT NOT NULL,       -- wiki 由来の見出し
@@ -57,18 +60,30 @@ tag_group_members(
 
 ### 3.2 seeds/groups/*.yaml(コミット対象、手整備の差分のみ)
 
-wiki 構造データ本体は catalog 側に置き、seeds は日本語ラベル・並び順・手直しの差分だけを持つ
-(自動生成データをコミットしないという 07_data_rules との整合)。
+wiki 構造データ本体(見出し・掲載タグ)は catalog 側に自動抽出して置き、seeds は
+「どの wiki ページを対象とするか」の宣言(`pages:`)と、日本語ラベル・並び順・
+手直しの差分(`groups:`)だけを持つ(自動生成データをコミットしないという
+07_data_rules との整合)。
 
 ```yaml
 axis: appearance
-groups:
-  - slug: hair-color
+pages:                          # 対象 wiki ページ(トップグループ + 階層)
+  - page: "tag group:hair"      # Danbooru wiki ページ名
+    slug: hair                  # tag_groups.slug 兼キャッシュファイル名
+    ja: 髪
+    ord: 1                      # parent 省略 = 軸直下のトップグループ
+  - page: "tag group:hair color"
+    slug: hair-color
     ja: 髪色
-    ord: 1
+    ord: 2
+    parent: hair                 # 階層は parent: で表現する(§4-2)
+groups:                          # ページ本文から自動抽出した見出しグループへの上書き(任意)
+  - slug: hair--twintails         # 見出しグループの slug は "{page.slug}--{見出しslug}"
+    ja: ツインテール
+    ord: 3
     add: []       # 手動追加タグ
     remove: []    # wiki の誤混入を除外
-    hide: false   # グループごと非表示(ノイズグループ対策)
+    hide: false   # グループごと非表示(ノイズグループ対策。page 単位の hide は配下ページも除外)
 ```
 
 ## 4. pipeline 追加ステップ
@@ -76,9 +91,13 @@ groups:
 1. **取得**(fetch_sources.py と同型のキャッシュ + `--offline` 方式):
    Danbooru `/wiki_pages.json` から `tag_group:*` ページを取得し JSON でキャッシュ。
    bot 型 UA 等の Cloudflare 対策は上流タグ統計基盤の同期スクリプトの知見を踏襲
-   (参照先は `CLAUDE.local.md`。fork せず要点のみ)
+   (参照先は `CLAUDE.local.md`。fork せず要点のみ)。
+   軸に単独の Tag group ページが存在しない場合は近い実在ページで代用する
+   (例: time_weather 軸は天候単独の wiki ページが存在しないため `Tag group:Lighting`
+   を充てる。seeds/groups でキュレーション)
 2. **パース**: dtext 本文の見出し(h4〜h6)・箇条書きから `[[タグリンク]]` を抽出し
-   「見出し = グループ、リンク = メンバー」に変換。子 Tag group ページへのリンクは階層として 1 段追う
+   「見出し = グループ、リンク = メンバー」に変換。階層は seeds の `parent:` 指定で
+   表現する(ページ本文中の `tag group:` リンクは無視)
 3. **検証・マージ**: tags テーブルと突合して存在しないタグ・deprecated を排除(07_data_rules)。
    seeds/groups の上書き(ja / ord / add / remove / hide)を適用
 4. **mini フィクスチャ**: `--mini` ビルド用に fixtures へ groups データを追加(axis_map.csv と同型)。
@@ -102,7 +121,8 @@ groups:
 - タグが表示されるあらゆる場所(カタログ検索結果の行・スロットボードのチップ)に
   タグ詳細ポップオーバーへの入口を置く(クリック = 投入という既存挙動は温存)
 - ポップオーバーから所属グループをクリック → カタログペインが該当グループを展開した
-  ブラウズ状態へジャンプ(パンくず表示: `容姿 > 髪 > 髪色`)
+  ブラウズ状態へジャンプ(祖先グループを自動展開し、ツリーのインデントで文脈を示す。
+  パンくず文字列は持たない)
 
 ### 5.3 検索とブラウズの接続
 
@@ -124,8 +144,9 @@ GET /api/tags/{name}                       # (既存拡張)groups: [{slug, label
 - `/api/groups/{slug}/tags`: 既存検索と同じ `TagHit` 形。並びは post_count 降順を既定とし、
   wiki 掲載順は `ord` として保持(将来の並び替え用)
 - 実装: `routers/groups.rs`(新規・薄いハンドラ)→ `services/catalog.rs` に読み取りメソッド追加
-  (`list_groups(axis)` / `group_members(slug)` / `groups_of_tag(name)`)。
-  rusqlite は既存どおり `spawn_blocking` + パラメータバインド + 読み取り専用フラグ
+  (`list_groups(axis)` / `group_members(slug)`)。所属グループの取得(`groups_of_tag` 相当)は
+  独立メソッドにせず既存の `tag_detail` 内に統合する(`GET /api/tags/{name}` の groups: 拡張と
+  実装を一致させるため)。rusqlite は既存どおり `spawn_blocking` + パラメータバインド + 読み取り専用フラグ
 - **縮退**: tag_groups テーブルを持たない旧 catalog.sqlite でも落とさず空配列で応答
   (unknown-tag ルールの縮退と同じ方針)
 
@@ -155,8 +176,10 @@ GET /api/tags/{name}                       # (既存拡張)groups: [{slug, label
 
 ### 7.4 状態管理
 
-- zustand にカタログ UI 状態を追加: `{ axis, expandedGroups, jumpTarget }`。
-  モードはクエリが空かどうかから導出し、専用フラグを持たない
+- zustand にカタログ UI 状態を追加: `{ query, axis, expandedGroups, scrollTarget }`。
+  `query` もストアで保持する(モードはクエリが空かどうかから導出するため、専用フラグを
+  持たずストア側で判定できるようにする)。ジャンプ対象は `jumpTarget` でなく `scrollTarget`
+  (実体がスクロール操作の対象であることに合わせた命名)
 - サーバー状態は TanStack Query(`hooks/api/groups.ts` に queryOptions 集約、
   カタログは静的のため `staleTime: Infinity`)
 
@@ -167,8 +190,8 @@ TDD(Red → Green → Refactor)、テスト名は日本語。
 - **pipeline(pytest)**: dtext パースの正例・負例 / 存在しないタグ・deprecated の排除 /
   seeds 上書きの適用 / `--mini` に groups フィクスチャが含まれること
 - **backend(cargo test)**: tempfile + 最小スキーマヘルパを tag_groups 対応に拡張。
-  ツリー組み立て(parent_slug → children、ord 順)・`groups_of_tag` のユニットテスト、
-  `tower oneshot` での API テスト、旧 catalog への縮退テスト
+  ツリー組み立て(parent_slug → children、ord 順)・`tag_detail` の所属グループ結合の
+  ユニットテスト、`tower oneshot` での API テスト、旧 catalog への縮退テスト
 - **frontend(vitest)**: ブラウズモードの表示・展開・投入 / 検索⇔ブラウズのモード遷移 /
   ポップオーバーからのジャンプ(store の状態遷移)
 - **e2e(Playwright)**: スモーク 1 本(ブラウズ → タグ投入 → 直列化結果に反映)

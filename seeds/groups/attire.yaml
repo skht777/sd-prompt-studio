@@ -1,0 +1,17 @@
+axis: attire
+pages:
+  - page: "tag group:attire"
+    slug: attire
+    ja: 服装
+    ord: 1
+  - page: "tag group:legwear"
+    slug: legwear
+    ja: レッグウェア
+    ord: 2
+    parent: attire
+  - page: "tag group:headwear"
+    slug: headwear
+    ja: かぶりもの
+    ord: 3
+    parent: attire
+groups: []
