@@ -49,6 +49,19 @@ function flatten(
   return rows;
 }
 
+// ツリーに実在する slug の集合(軸切替後、旧軸の展開記憶を持つ slug へのフェッチを止めるため)
+function collectSlugs(nodes: TagGroupNode[]): Set<string> {
+  const out = new Set<string>();
+  const walk = (list: TagGroupNode[]) => {
+    for (const node of list) {
+      out.add(node.slug);
+      walk(node.children);
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
 // scrollTarget の祖先列(横歩きジャンプで親を展開するため)
 function pathTo(nodes: TagGroupNode[], slug: string): string[] | null {
   for (const node of nodes) {
@@ -74,14 +87,21 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
 
   const groups = useQuery(groupsOptions(axis));
   const expandedSet = useMemo(() => new Set(expandedGroups), [expandedGroups]);
+  // 展開状態の記憶(expandedGroups)自体は軸切替をまたいで保持するが、
+  // メンバーフェッチは現在のツリーに実在する slug のみへ限定する
+  const treeSlugs = useMemo(() => collectSlugs(groups.data ?? []), [groups.data]);
+  const activeExpandedGroups = useMemo(
+    () => expandedGroups.filter((slug) => treeSlugs.has(slug)),
+    [expandedGroups, treeSlugs],
+  );
   const memberQueries = useQueries({
-    queries: expandedGroups.map((slug) => groupTagsOptions(slug)),
+    queries: activeExpandedGroups.map((slug) => groupTagsOptions(slug)),
   });
   const members = useMemo(() => {
     const map = new Map<string, TagHit[] | undefined>();
-    expandedGroups.forEach((slug, i) => map.set(slug, memberQueries[i]?.data));
+    activeExpandedGroups.forEach((slug, i) => map.set(slug, memberQueries[i]?.data));
     return map;
-  }, [expandedGroups, memberQueries]);
+  }, [activeExpandedGroups, memberQueries]);
 
   const rows = useMemo<BrowserRow[]>(() => {
     const tree = groups.data ?? [];

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TagCatalog } from "../../src/components/TagCatalog";
 import { useCatalogStore } from "../../src/stores/catalogStore";
@@ -118,6 +118,32 @@ describe("TagCatalog", () => {
 
     fireEvent.change(input, { target: { value: "" } });
     expect(await screen.findByText("この軸のグループはまだありません")).toBeInTheDocument();
+  });
+
+  it("openGroupすると即座にブラウズモードへ切り替わる", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(String(input).includes("/api/groups") ? [] : HITS),
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useCatalogStore.setState({ query: "せいふく", axis: null });
+    renderCatalog();
+
+    expect(await screen.findByText("school uniform")).toBeInTheDocument();
+    fetchMock.mockClear();
+
+    // openGroup は query を同期的に空にする。debouncedQuery の300ms待ちなしに
+    // GroupBrowser 側の groups フェッチが即座に発行される
+    // (=isBrowseが生queryから即時導出される。debouncedQuery基準だと300ms は旧クエリのままで発火しない)
+    act(() => {
+      useCatalogStore.getState().openGroup("attire-top--uniforms", "attire");
+    });
+
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).includes("/api/groups?axis=attire")),
+    ).toBe(true);
   });
 
   it("検索結果を日本語ラベルとpost数付きで表示し機械翻訳にバッジを付ける", async () => {

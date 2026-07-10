@@ -210,4 +210,23 @@ describe("GroupBrowser", () => {
       expect(s.scrollTarget).toBeNull();
     });
   });
+
+  it("現在ツリーに無い展開slugへはメンバー取得を発行しない", async () => {
+    // 軸切替後、旧軸の展開記憶(stale-slug)が残っていても、
+    // 現在のツリーに存在しない slug への /api/groups/{slug}/tags は発行しない
+    stubFetch();
+    useCatalogStore.setState({
+      query: "",
+      axis: "attire",
+      expandedGroups: ["attire-top", "attire-top--uniforms", "stale-slug"],
+      scrollTarget: null,
+    });
+    const fetchSpy = vi.mocked(fetch);
+    renderBrowser();
+
+    await screen.findByText("school uniform");
+    expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes("stale-slug/tags"))).toBe(
+      false,
+    );
+  });
 });

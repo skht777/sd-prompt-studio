@@ -22,8 +22,10 @@ export function TagCatalog({ onSelect }: TagCatalogProps) {
   const axis = useCatalogStore((s) => s.axis);
   const setAxis = useCatalogStore((s) => s.setAxis);
   const debouncedQuery = useDebouncedValue(query, 300);
-  // モードは query から導出(spec-tag-discovery §7.1): 空 = ブラウズ / 非空 = 検索
-  const isBrowse = debouncedQuery.trim() === "";
+  // モードは生の query から導出(spec-tag-discovery §7.1): 空 = ブラウズ / 非空 = 検索。
+  // debouncedQuery ではなく query で判定することで、openGroup/browseAxis の同期的な
+  // query="" が即座にブラウズへ切り替わる(フェッチ自体は debouncedQuery で従来どおり抑制する)
+  const isBrowse = query.trim() === "";
 
   return (
     <aside className="flex h-full flex-col border-r border-line bg-s1">
