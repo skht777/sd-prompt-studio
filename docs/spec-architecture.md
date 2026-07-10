@@ -39,7 +39,9 @@ sd-prompt-studio/
 ```
 GET  /api/health, /api/ready
 GET  /api/tags/search?q=&axis=&limit=       # FTS + エイリアス名寄せ、post数付き
-GET  /api/tags/:name                        # 詳細(軸、エイリアス、共起上位)
+GET  /api/tags/:name                        # 詳細(軸、エイリアス、共起上位、所属タググループ)
+GET  /api/groups?axis=                      # タググループツリー(ブラウズモード)
+GET  /api/groups/{slug}/tags                # グループメンバー(TagHit 形)
 GET  /api/suggest?tags=a,b&axis=            # 共起サジェスト(PMI順)
 GET  /api/presets/models                    # モデルプリセット一覧(seeds 由来)
 GET  /api/seeds/expressions                 # 表情プリセット
@@ -75,6 +77,7 @@ debounce して呼ぶ(ローカル通信なので十分高速)。
 |---|---|---|
 | Danbooru エイリアス同期 | タグ統計基盤の同期スクリプト(tagcomplete CSV 経由) | aliases(30k 対) |
 | タググループ→軸分類 | 同・タググループ同期 + LLM 分類スクリプト(API キー不要) | axis_map 相当 |
+| wiki タググループ同期 | Danbooru wiki_pages API(キャッシュ + `--offline`) | tag_groups / tag_group_members |
 | タグ post 数・カテゴリ | tagcomplete CSV(category: artist/character/copyright/meta) | tags テーブル |
 | タグ日本語訳 | [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag)(MIT)の danbooru-machine-jp.csv + danbooru-jp.csv | translations(source 階層付き) |
 | 共起事前計算 | 正規化済みコーパス DB(ローカル資産)から PMI・件数を集計(min_count 閾値、軸別 top-K) | cooccurrence |
@@ -88,6 +91,8 @@ aliases(antecedent PK, consequent)
 translations(tag PK, ja, source)                  -- source: seed > manual > machine の品質階層
 artists(name PK, post_count)
 cooccurrence(tag_a, tag_b, count, pmi, axis_b)   -- 軸別サジェスト用
+tag_groups(slug PK, parent_slug, axis, label_en, label_ja, ord, source)         -- wiki タググループ階層(M3.5)
+tag_group_members(group_slug, tag, ord, source, confidence, PK(group_slug, tag)) -- 詳細は spec-tag-discovery §3.1
 meta(key, value)                                  -- 生成日時・出典・config ハッシュ
 ```
 
