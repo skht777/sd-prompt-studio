@@ -123,6 +123,73 @@ describe("GroupBrowser", () => {
     expect(await screen.findByText("服装", { selector: "h4" })).toBeInTheDocument();
   });
 
+  it("同一タグが複数グループに属していてもキー重複なく両方表示する", async () => {
+    // 本番カタログでは同一軸内の複数グループに属すタグが実在する(wince 等)。
+    // 同時展開時に React の key が重複しないことを確認する。
+    const SHARED_TREE = [
+      {
+        slug: "attire-top",
+        parent_slug: null,
+        axis: "attire",
+        label: "服装",
+        tag_count: 0,
+        children: [
+          {
+            slug: "group-a",
+            parent_slug: "attire-top",
+            axis: "attire",
+            label: "グループA",
+            tag_count: 1,
+            children: [],
+          },
+          {
+            slug: "group-b",
+            parent_slug: "attire-top",
+            axis: "attire",
+            label: "グループB",
+            tag_count: 1,
+            children: [],
+          },
+        ],
+      },
+    ];
+    const SHARED_MEMBER = [
+      {
+        name: "wince",
+        ja: "たじろぐ",
+        ja_source: "manual",
+        axis: "attire",
+        category: 0,
+        post_count: 100,
+        matched_via: "group",
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("group-a/tags") || url.includes("group-b/tags")) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(SHARED_MEMBER) });
+        }
+        if (url.includes("/tags")) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(SHARED_TREE) });
+      }),
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    useCatalogStore.setState({ expandedGroups: ["attire-top", "group-a", "group-b"] });
+    renderBrowser();
+
+    const rows = await screen.findAllByText("wince");
+    expect(rows).toHaveLength(2);
+    const hasKeyWarning = errorSpy.mock.calls.some((args) =>
+      args.some((a) => typeof a === "string" && a.includes("same key")),
+    );
+    expect(hasKeyWarning).toBe(false);
+    errorSpy.mockRestore();
+  });
+
   it("scrollTargetが設定されると祖先を展開してスクロール予約を消化する", async () => {
     stubFetch();
     useCatalogStore.setState({

@@ -12,7 +12,7 @@ const ROW_HEIGHT = 40;
 type BrowserRow =
   | { kind: "axis"; axis: AxisFilter }
   | { kind: "group"; node: TagGroupNode; depth: number }
-  | { kind: "tag"; hit: TagHit; depth: number }
+  | { kind: "tag"; hit: TagHit; depth: number; parentSlug: string }
   | { kind: "pending"; slug: string; depth: number };
 
 interface GroupBrowserProps {
@@ -35,7 +35,14 @@ function flatten(
       if (hits === undefined) {
         rows.push({ kind: "pending", slug: node.slug, depth: depth + 1 });
       } else {
-        rows.push(...hits.map((hit) => ({ kind: "tag" as const, hit, depth: depth + 1 })));
+        rows.push(
+          ...hits.map((hit) => ({
+            kind: "tag" as const,
+            hit,
+            depth: depth + 1,
+            parentSlug: node.slug,
+          })),
+        );
       }
     }
   }
@@ -166,7 +173,7 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
           }
           return (
             <TagRow
-              key={`tag-${row.hit.name}`}
+              key={`tag-${row.parentSlug}-${row.hit.name}`}
               name={row.hit.name}
               ja={row.hit.ja}
               jaSource={row.hit.ja_source}
