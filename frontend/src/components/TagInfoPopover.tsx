@@ -39,6 +39,7 @@ export function TagInfoPopover({ name, onClose }: TagInfoPopoverProps) {
           ×
         </button>
       </div>
+      {detail.isError && <p className="text-xs text-muted/60">カタログに未収載のタグです</p>}
       {d !== undefined && (
         <>
           <p className="mb-2 text-xs text-muted">

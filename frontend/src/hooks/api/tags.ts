@@ -35,5 +35,7 @@ export function tagDetailOptions(name: string) {
     queryKey: ["tags", "detail", name],
     queryFn: () => fetchTagDetail(name),
     staleTime: Infinity,
+    // 404(カタログ未収載)にリトライしても無駄なため即座にエラー確定させる
+    retry: false,
   });
 }

@@ -59,4 +59,14 @@ describe("TagInfoPopover", () => {
     expect(s.scrollTarget).toBe("attire-top--uniforms");
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("タグ詳細の取得に失敗した場合は未収載メッセージを表示する", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({}) }),
+    );
+    renderPopover();
+
+    expect(await screen.findByText("カタログに未収載のタグです")).toBeInTheDocument();
+  });
 });
