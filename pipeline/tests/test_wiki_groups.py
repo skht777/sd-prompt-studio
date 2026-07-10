@@ -92,3 +92,23 @@ def test_キャッシュ済みならネットワークに触れず返す(tmp_pat
 def test_オフラインでキャッシュが無ければ明確なエラー(tmp_path):
     with pytest.raises(FileNotFoundError, match="キャッシュ"):
         wiki_groups.resolve_wiki_pages([("hair", "tag group:hair")], tmp_path, offline=True)
+
+
+def test_h2やh3の見出し行は見出しとして扱われず直前セクションが継続する():
+    # 仕様の受理範囲は h4〜h6 のみ(本番キャッシュ14ページで h1-h3 は実測0件)。
+    # h2/h3 は見出し扱いされず、その行以降のリンクは直前セクションのタグとして拾われる
+    body = (
+        "h2. Section Two\n"
+        "* [[foo]]\n"
+        "h3. Section Three\n"
+        "* [[baz]]\n"
+        "h4. Section Four\n"
+        "* [[bar]]\n"
+    )
+    sections = wiki_groups.parse_sections(body)
+
+    assert len(sections) == 2  # heading None(先頭) + Section Four のみ見出しとして分割される
+    assert sections[0]["heading"] is None
+    assert sections[0]["tags"] == ["foo", "baz"]
+    assert sections[1]["heading"] == "Section Four"
+    assert sections[1]["tags"] == ["bar"]

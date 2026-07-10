@@ -14,8 +14,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-# h4#anchor. 形式のアンカーも許容する(dtext 見出し)
-_HEADING_RE = re.compile(r"^h([1-6])(?:#[^.]*)?\.\s*(.*\S)\s*$")
+# h4#anchor. 形式のアンカーも許容する(dtext 見出し)。
+# 受理範囲は仕様どおり h4〜h6 のみ(h1-h3 はページ大見出し用でグループ化対象外)
+_HEADING_RE = re.compile(r"^h([4-6])(?:#[^.]*)?\.\s*(.*\S)\s*$")
 _LINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
 # タグでないリンク(wiki 内部リンク・子グループ参照等)の接頭辞。小文字比較
 _SKIP_PREFIXES = (
