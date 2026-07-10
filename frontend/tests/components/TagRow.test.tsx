@@ -65,4 +65,16 @@ describe("TagRow", () => {
 
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  // 仮想化行はスクロール枠(overflow-y-auto)にクリップされるため、ポップオーバーは
+  // 行のDOM外(body直下へPortal)に描画してクリップ・重なりを回避する
+  it("詳細を開くとポップオーバーが行のDOM外(Portal)に描画される", () => {
+    const { container } = renderRow();
+
+    fireEvent.click(screen.getByRole("button", { name: "school uniform の詳細" }));
+
+    const popover = screen.getByTestId("tag-info-popover");
+    expect(container.contains(popover)).toBe(false);
+    expect(popover.parentElement).toBe(document.body);
+  });
 });
