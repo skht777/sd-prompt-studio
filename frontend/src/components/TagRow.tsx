@@ -27,12 +27,12 @@ export function TagRow({
   const [infoOpen, setInfoOpen] = useState(false);
   return (
     <div
-      className="group absolute inset-x-0 flex items-center border-t border-line/50 text-sm hover:bg-s2"
+      className="group absolute inset-x-0 flex cursor-pointer items-center border-t border-line/50 text-sm hover:bg-s2"
       style={{ ...style, paddingLeft: indent * 12 }}
+      onClick={onSelect}
     >
       <button
         type="button"
-        onClick={onSelect}
         className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left"
       >
         <span className="truncate font-mono">{name}</span>
@@ -46,7 +46,9 @@ export function TagRow({
         )}
         <span className="ml-auto font-mono text-xs text-muted">{formatPostCount(postCount)}</span>
       </button>
-      <div className="relative pr-2">
+      {/* ⓘ 領域とポップオーバーは行クリック=投入の対象外。stopPropagation で外側 div への
+          誤発火(グループチップのブラウズジャンプ等)を防ぐ */}
+      <div className="relative pr-2" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
           aria-label={`${name} の詳細`}
