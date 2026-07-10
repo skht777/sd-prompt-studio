@@ -326,23 +326,36 @@ def _validate_group_seeds(pages: list[dict]) -> list[str]:
     """seeds/groups の手整備ミスを検出する(slug 形式・重複・parent 参照循環・axis 語彙)。
 
     - slug はキャッシュファイル名(cache_dir / f"{slug}.json")に使うため形式を必ず検証する
+      (re.fullmatch: "$" は文字列末尾の改行の直前にもマッチするため match() では
+      末尾改行入り slug を弾けない)
+    - 宣言 slug に "--" を含むと見出し由来 slug("{page}--{heading}")と衝突しうるため禁止する
     - parent チェーンの循環(自己参照 a→a、a→b→a 等)も検出する。循環を残すと
       import_groups の page_is_hidden で while 走査がハングするため、事前に排除する
+    - parent が指すページと axis が異なる場合もエラーにする(手整備ミスの早期検出)
     """
     errors: list[str] = []
     slugs = [str(p["slug"]) for p in pages]
     for slug in slugs:
-        if not _GROUP_SLUG_RE.match(slug):
+        if not _GROUP_SLUG_RE.fullmatch(slug):
             errors.append(f"groups: 不正な slug 形式: {slug}")
+        elif "--" in slug:
+            errors.append(f"groups: 宣言 slug に '--' は使えません(見出し slug と衝突): {slug}")
     for slug in sorted({s for s in slugs if slugs.count(s) > 1}):
         errors.append(f"groups: slug が重複しています: {slug}")
     known = set(slugs)
     parent_of: dict[str, str | None] = {p["slug"]: p.get("parent") for p in pages}
+    axis_of: dict[str, str | None] = {p["slug"]: p.get("axis") for p in pages}
     for p in pages:
         if p.get("axis") not in _GROUP_AXES:
             errors.append(f"groups: 未知の axis: {p.get('axis')}({p['slug']})")
-        if p.get("parent") is not None and p["parent"] not in known:
-            errors.append(f"groups: parent が見つかりません: {p['parent']}({p['slug']})")
+        parent = p.get("parent")
+        if parent is not None and parent not in known:
+            errors.append(f"groups: parent が見つかりません: {parent}({p['slug']})")
+        elif parent is not None and axis_of.get(parent) != p.get("axis"):
+            errors.append(
+                f"groups: parent と axis が一致しません: {p['slug']}"
+                f"({p.get('axis')}) の parent {parent}({axis_of.get(parent)})"
+            )
     reported: set[str] = set()
     for start in parent_of:
         cur: str | None = start
@@ -358,18 +371,24 @@ def _validate_group_seeds(pages: list[dict]) -> list[str]:
     return errors
 
 
-def _load_group_seeds(seed_dir: Path) -> tuple[list[dict], dict[str, dict]]:
-    """seeds/groups/*.yaml を読み (pages, overrides) を返す。
+def _load_group_seeds(seed_dir: Path) -> tuple[list[dict], dict[str, dict], list[str]]:
+    """seeds/groups/*.yaml を読み (pages, overrides, errors) を返す。
 
     - pages: [{page, slug, axis, ja, ord, parent}](ファイル横断でフラット)
     - overrides: slug → {ja, ord, add, remove, hide}
+    - errors: pages の page/slug、groups の slug が欠落している場合の報告(ファイル名付き)。
+      生の KeyError で落とさず、手整備ミスとして丁寧に報告する
     """
     pages: list[dict] = []
     overrides: dict[str, dict] = {}
+    errors: list[str] = []
     for yf in sorted(seed_dir.glob("*.yaml")):
         data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
         axis = data.get("axis")
         for i, p in enumerate(data.get("pages") or []):
+            if "page" not in p or "slug" not in p:
+                errors.append(f"groups: {yf.name}: pages に page/slug が必須です: {p}")
+                continue
             pages.append({
                 "page": p["page"],
                 "slug": p["slug"],
@@ -379,8 +398,11 @@ def _load_group_seeds(seed_dir: Path) -> tuple[list[dict], dict[str, dict]]:
                 "parent": p.get("parent"),
             })
         for g in data.get("groups") or []:
+            if "slug" not in g:
+                errors.append(f"groups: {yf.name}: groups に slug が必須です: {g}")
+                continue
             overrides[g["slug"]] = g
-    return pages, overrides
+    return pages, overrides, errors
 
 
 def import_groups(
@@ -403,8 +425,8 @@ def import_groups(
     if not seed_dir.is_dir():
         print("警告: groups seeds が無いためタググループなしのビルドです", file=sys.stderr)
         return 0, []
-    pages, overrides = _load_group_seeds(seed_dir)
-    seed_errors = _validate_group_seeds(pages)
+    pages, overrides, load_errors = _load_group_seeds(seed_dir)
+    seed_errors = load_errors + _validate_group_seeds(pages)
     if seed_errors:
         return 0, seed_errors  # 不正 slug をパス連結へ流さない
     known: dict[str, tuple[int, int]] = {
@@ -426,11 +448,15 @@ def import_groups(
 
     groups: dict[str, dict] = {}          # slug → 行(挿入順 = 表示順の素)
     members: dict[str, list[tuple[str, str]]] = {}   # slug → [(tag, source)]
+    # add_group が hide でスキップした slug(見出し由来)。hide の overrides ループで
+    # 「正当な hide か(= 実在した見出し/ページを意図的に隠したか)タイポか」を判別するために使う
+    hidden_group_slugs: set[str] = set()
 
     def add_group(slug: str, parent: str | None, axis: str, label_en: str,
                   ja: str | None, ord_: int) -> bool:
         ov = overrides.get(slug) or {}
         if ov.get("hide"):
+            hidden_group_slugs.add(slug)
             return False
         groups[slug] = {
             "slug": slug, "parent": parent, "axis": axis, "label_en": label_en,
@@ -453,8 +479,14 @@ def import_groups(
             cur = page_parent.get(cur)
         return False
 
+    # hide で丸ごと除外されたページ slug。この配下( "{slug}--*" )の見出し slug は
+    # wiki を読まずに丸ごとスキップするため hidden_group_slugs に載らない。
+    # overrides のタイポ検出で誤検知しないよう、別途プレフィックス一致で正当性を判定する
+    hidden_page_slugs: set[str] = set()
+
     for page in pages:
         if page_is_hidden(page["slug"]):
+            hidden_page_slugs.add(page["slug"])
             continue
         cache = cache_dir / f"{page['slug']}.json"
         if not cache.exists():
@@ -492,7 +524,14 @@ def import_groups(
     # page_is_hidden で処理済み)
     for slug, ov in overrides.items():
         if slug not in groups:
-            if not ov.get("hide"):
+            # 正当な hide(= add_group が実在の見出し slug をスキップした、または
+            # hide されたページ自身/その配下の見出し slug)以外はタイポとして報告する
+            is_legit_hide = ov.get("hide") and (
+                slug in hidden_group_slugs
+                or slug in hidden_page_slugs
+                or any(slug.startswith(f"{hp}--") for hp in hidden_page_slugs)
+            )
+            if not is_legit_hide:
                 errors.append(f"groups: 上書き対象のグループがありません: {slug}")
             continue
         mem = members.get(slug, [])
@@ -659,8 +698,8 @@ def build(
         else:
             groups_seed_dir = SEEDS_DIR / "groups"
             groups_cache = cache_dir / "wiki_groups"
-            group_pages, _ = _load_group_seeds(groups_seed_dir)
-            group_errors = _validate_group_seeds(group_pages)
+            group_pages, _, load_errors = _load_group_seeds(groups_seed_dir)
+            group_errors = load_errors + _validate_group_seeds(group_pages)
             if not group_errors:
                 wiki_groups.resolve_wiki_pages(
                     [(p["slug"], p["page"]) for p in group_pages], groups_cache, offline

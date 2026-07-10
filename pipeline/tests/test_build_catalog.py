@@ -4,6 +4,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+import yaml
 
 import build_catalog
 
@@ -485,7 +486,33 @@ def test_miniビルドはseeds検証をスキップする(tmp_path, monkeypatch)
     assert out.exists()
 
 
-def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_path, monkeypatch):
+@pytest.fixture
+def prod_like_seeds_root(tmp_path):
+    """SEEDS_DIR を模した一時ルート(groups は fixtures をそのまま複製)。
+
+    check_scale の回帰だけを検出したいテストで使う: groups seeds エラー(wiki キャッシュ
+    欠落等)を 0 にし、rc=1 の原因を規模検証だけに絞り込む。expressions/styles/slots/rules
+    は作らない(validate_seeds は glob/.exists() で欠落ディレクトリを許容するため無害)。
+    """
+    seeds_root = tmp_path / "prod_like_seeds"
+    groups_dir = seeds_root / "groups"
+    groups_dir.mkdir(parents=True)
+    for yf in sorted((FIXTURES / "groups").glob("*.yaml")):
+        (groups_dir / yf.name).write_text(yf.read_text(encoding="utf-8"), encoding="utf-8")
+    return seeds_root
+
+
+def _populate_wiki_cache(cache_dir: Path) -> None:
+    """fixtures/wiki_groups/*.json を cache_dir/wiki_groups へ複製する。"""
+    wiki_dir = cache_dir / "wiki_groups"
+    wiki_dir.mkdir(parents=True, exist_ok=True)
+    for jf in sorted((FIXTURES / "wiki_groups").glob("*.json")):
+        (wiki_dir / jf.name).write_text(jf.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def test_本番ビルドは規模検証に失敗すると非ゼロ終了(
+    tmp_path, monkeypatch, capsys, prod_like_seeds_root
+):
     # fetch を fixtures に差し替えて『本番モードで少量データ』の状況を作る
     fixtures = Path(build_catalog.__file__).parent / "fixtures"
     monkeypatch.setattr(
@@ -501,10 +528,20 @@ def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_pat
     monkeypatch.setattr(
         build_catalog.wiki_groups, "resolve_wiki_pages", lambda pages, cache_dir, offline: {}
     )
+    # groups seeds エラー(実 SEEDS_DIR + 空キャッシュだと wiki キャッシュ欠落×14で常に rc=1
+    # になり check_scale の回帰を検出できない)を 0 にし、規模検証エラーだけを再現する
+    monkeypatch.setattr(build_catalog, "SEEDS_DIR", prod_like_seeds_root)
+    cache_dir = tmp_path / "cache"
+    _populate_wiki_cache(cache_dir)
 
-    rc = build_catalog.main(["--out", str(tmp_path / "c.sqlite")])
+    rc = build_catalog.main(
+        ["--out", str(tmp_path / "c.sqlite"), "--cache-dir", str(cache_dir)]
+    )
 
     assert rc == 1
+    err_lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert any("下限" in line for line in err_lines)  # check_scale の閾値未達エラー
+    assert not any("キャッシュ" in line for line in err_lines)  # groups 側のエラーは無い
 
 
 def test_不正なslugは本番ビルドでwiki取得前に弾かれる(tmp_path, monkeypatch):
@@ -573,7 +610,9 @@ def test_ビルド途中の例外でもtmpファイルが残らない(tmp_path, 
     assert not out.exists()
 
 
-def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkeypatch):
+def test_規模検証失敗時もtmpファイルが残らない(
+    tmp_path, monkeypatch, capsys, prod_like_seeds_root
+):
     fixtures = build_catalog.FIXTURES_DIR
     monkeypatch.setattr(
         build_catalog.fetch_sources,
@@ -588,13 +627,20 @@ def test_規模検証失敗時もtmpファイルが残らない(tmp_path, monkey
     monkeypatch.setattr(
         build_catalog.wiki_groups, "resolve_wiki_pages", lambda pages, cache_dir, offline: {}
     )
+    # groups seeds エラーを 0 にし、rc=1 の原因を規模検証だけに絞り込む(Fix7 と同じ理由)
+    monkeypatch.setattr(build_catalog, "SEEDS_DIR", prod_like_seeds_root)
+    cache_dir = tmp_path / "cache"
+    _populate_wiki_cache(cache_dir)
     out = tmp_path / "catalog.sqlite"
 
-    rc = build_catalog.main(["--out", str(out)])
+    rc = build_catalog.main(["--out", str(out), "--cache-dir", str(cache_dir)])
 
     assert rc == 1
     assert not out.with_suffix(".tmp").exists()
     assert not out.exists()
+    err_lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert any("下限" in line for line in err_lines)
+    assert not any("キャッシュ" in line for line in err_lines)
 
 
 @pytest.fixture
@@ -889,3 +935,147 @@ def test_parentの循環はエラーになる(db_with_tags, tmp_path):
 
     assert n == 0
     assert any("循環" in e for e in errors)
+
+
+# --- _validate_group_seeds / _load_group_seeds 単体テスト(code review 指摘の修正) ---
+
+
+def test_slugに改行が含まれる場合はエラーになる():
+    # "$" は文字列末尾の改行の直前にもマッチするため、re.match のままだと
+    # "attire\n" のような末尾改行入り slug を素通りさせてしまう
+    pages = [{"slug": "attire\n", "axis": "attire", "parent": None}]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert any("slug" in e for e in errors)
+
+
+def test_宣言slugにダブルハイフンを含むとエラーになる():
+    # "--" は見出し由来slug( "{page}--{heading}" )の区切りのため、
+    # ページ宣言 slug 自体に含まれると衝突しうる
+    pages = [{"slug": "attire--uniforms", "axis": "attire", "parent": None}]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert any("--" in e for e in errors)
+
+
+def test_本番seedsとfixturesの宣言slugにダブルハイフンを含まない(tmp_path):
+    for root in (build_catalog.SEEDS_DIR / "groups", FIXTURES / "groups"):
+        for yf in sorted(root.glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
+            for p in data.get("pages") or []:
+                assert "--" not in p["slug"], f"{yf.name}: {p['slug']}"
+
+
+def test_parentとaxisが異なる場合はエラーになる():
+    pages = [
+        {"slug": "attire", "axis": "attire", "parent": None},
+        {"slug": "expr", "axis": "expression", "parent": "attire"},
+    ]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert any("axis" in e and "parent" in e for e in errors)
+
+
+def test_parentとaxisが一致する場合はエラーにならない():
+    pages = [
+        {"slug": "attire", "axis": "attire", "parent": None},
+        {"slug": "attire-child", "axis": "attire", "parent": "attire"},
+    ]
+
+    errors = build_catalog._validate_group_seeds(pages)
+
+    assert errors == []
+
+
+def test_load_group_seedsはpageのslug欠落をファイル名付きエラーとして報告する(tmp_path):
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n",  # slug 欠落
+        encoding="utf-8",
+    )
+
+    pages, overrides, errors = build_catalog._load_group_seeds(seed_dir)
+
+    assert pages == []
+    assert overrides == {}
+    assert any("slug" in e and "bad.yaml" in e for e in errors)
+
+
+def test_load_group_seedsはpageのpage欠落をファイル名付きエラーとして報告する(tmp_path):
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - slug: x\n",  # page 欠落
+        encoding="utf-8",
+    )
+
+    pages, overrides, errors = build_catalog._load_group_seeds(seed_dir)
+
+    assert pages == []
+    assert any("page" in e and "bad.yaml" in e for e in errors)
+
+
+def test_load_group_seedsはgroupsのslug欠落をファイル名付きエラーとして報告する(tmp_path):
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n"
+        "    slug: x\n"
+        "groups:\n"
+        "  - ja: 名無し\n",  # slug 欠落
+        encoding="utf-8",
+    )
+
+    pages, overrides, errors = build_catalog._load_group_seeds(seed_dir)
+
+    assert overrides == {}
+    assert any("slug" in e and "bad.yaml" in e for e in errors)
+
+
+def test_seedsのキー欠落はimport_groupsでクラッシュせずエラーになる(db_with_tags, tmp_path):
+    seed_dir = tmp_path / "groups"
+    cache_dir = tmp_path / "wiki_groups"
+    seed_dir.mkdir()
+    cache_dir.mkdir()
+    (seed_dir / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n",  # slug 欠落
+        encoding="utf-8",
+    )
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert n == 0
+    assert any("slug" in e for e in errors)
+
+
+def test_存在しないslugへのhideはタイポとしてエラーになる(db_with_tags, groups_env):
+    # groups_env の attire.json は見出し "Uniforms" / "Empty section" のみを持つため
+    # "attire--typo" は正当な hide 対象(見出しslug・hideされたページ配下)になりえない
+    seed_dir, cache_dir = groups_env
+    (seed_dir / "attire.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:attire\"\n"
+        "    slug: attire\n"
+        "    ord: 1\n"
+        "groups:\n"
+        "  - slug: attire--typo\n"
+        "    hide: true\n",
+        encoding="utf-8",
+    )
+
+    _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
+
+    assert any("上書き対象のグループがありません" in e for e in errors)
