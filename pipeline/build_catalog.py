@@ -323,9 +323,11 @@ _GROUP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
 def _validate_group_seeds(pages: list[dict]) -> list[str]:
-    """seeds/groups の手整備ミスを検出する(slug 形式・重複・parent 参照・axis 語彙)。
+    """seeds/groups の手整備ミスを検出する(slug 形式・重複・parent 参照循環・axis 語彙)。
 
-    slug はキャッシュファイル名(cache_dir / f"{slug}.json")に使うため形式を必ず検証する。
+    - slug はキャッシュファイル名(cache_dir / f"{slug}.json")に使うため形式を必ず検証する
+    - parent チェーンの循環(自己参照 a→a、a→b→a 等)も検出する。循環を残すと
+      import_groups の page_is_hidden で while 走査がハングするため、事前に排除する
     """
     errors: list[str] = []
     slugs = [str(p["slug"]) for p in pages]
@@ -335,11 +337,24 @@ def _validate_group_seeds(pages: list[dict]) -> list[str]:
     for slug in sorted({s for s in slugs if slugs.count(s) > 1}):
         errors.append(f"groups: slug が重複しています: {slug}")
     known = set(slugs)
+    parent_of: dict[str, str | None] = {p["slug"]: p.get("parent") for p in pages}
     for p in pages:
         if p.get("axis") not in _GROUP_AXES:
             errors.append(f"groups: 未知の axis: {p.get('axis')}({p['slug']})")
         if p.get("parent") is not None and p["parent"] not in known:
             errors.append(f"groups: parent が見つかりません: {p['parent']}({p['slug']})")
+    reported: set[str] = set()
+    for start in parent_of:
+        cur: str | None = start
+        chain: set[str] = set()
+        while cur is not None:
+            if cur in chain:
+                if start not in reported:
+                    errors.append(f"groups: parent が循環しています: {start}")
+                    reported.add(start)
+                break
+            chain.add(cur)
+            cur = parent_of.get(cur)
     return errors
 
 
@@ -426,7 +441,8 @@ def import_groups(
     # hide はページ単位の指定でも配下ページへカスケードする(仕様: hide は配下ごと除外)。
     # pages: の parent 宣言を根まで辿り、自身または祖先のいずれかが hide されていれば
     # そのページを丸ごとスキップする(wiki 取り込み・キャッシュ欠落判定より前に判定する)。
-    # parent 参照は _validate_group_seeds で実在検証済みのためチェーン走査は必ず終端する
+    # parent の実在と非循環は _validate_group_seeds で検証済みのため、
+    # ここでのチェーン走査は必ず終端する
     page_parent: dict[str, str | None] = {p["slug"]: p.get("parent") for p in pages}
 
     def page_is_hidden(slug: str) -> bool:
@@ -633,18 +649,23 @@ def build(
         import_tags(conn, sources["danbooru"])
         import_translations(conn, sources["manual_jp"], sources["machine_jp"])
         import_axis(conn, stats_db=stats_db, axis_csv=axis_csv)
-        # タググループ(spec-tag-discovery §4)。mini は fixtures のキャッシュのみ使う
+        # タググループ(spec-tag-discovery §4)。mini は fixtures のキャッシュのみ使う。
+        # 本番分岐は slug をキャッシュパス・URL に使う前に _validate_group_seeds で検証し、
+        # 不正 slug が resolve_wiki_pages(パス連結)・import_groups へ流れないようにする
         if mini:
             groups_seed_dir = FIXTURES_DIR / "groups"
             groups_cache = FIXTURES_DIR / "wiki_groups"
+            _, group_errors = import_groups(conn, groups_seed_dir, groups_cache)
         else:
             groups_seed_dir = SEEDS_DIR / "groups"
             groups_cache = cache_dir / "wiki_groups"
             group_pages, _ = _load_group_seeds(groups_seed_dir)
-            wiki_groups.resolve_wiki_pages(
-                [(p["slug"], p["page"]) for p in group_pages], groups_cache, offline
-            )
-        _, group_errors = import_groups(conn, groups_seed_dir, groups_cache)
+            group_errors = _validate_group_seeds(group_pages)
+            if not group_errors:
+                wiki_groups.resolve_wiki_pages(
+                    [(p["slug"], p["page"]) for p in group_pages], groups_cache, offline
+                )
+                _, group_errors = import_groups(conn, groups_seed_dir, groups_cache)
         build_search_index(conn)
         # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
         seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)

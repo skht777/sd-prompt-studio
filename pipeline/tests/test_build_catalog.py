@@ -507,6 +507,47 @@ def test_本番ビルドは規模検証に失敗すると非ゼロ終了(tmp_pat
     assert rc == 1
 
 
+def test_不正なslugは本番ビルドでwiki取得前に弾かれる(tmp_path, monkeypatch):
+    # 本番(非 mini)分岐で slug 検証が resolve_wiki_pages(cache_dir/{slug}.json 連結・
+    # URL 構築)より前に走ることを検証する。呼ばれたら AssertionError で確実に失敗させる
+    fixtures = build_catalog.FIXTURES_DIR
+    monkeypatch.setattr(
+        build_catalog.fetch_sources,
+        "resolve_sources",
+        lambda cache_dir, offline: {
+            "danbooru": fixtures / "danbooru.csv",
+            "manual_jp": fixtures / "danbooru-jp.csv",
+            "machine_jp": fixtures / "danbooru-machine-jp.csv",
+        },
+    )
+
+    def boom(pages, cache_dir, offline):
+        raise AssertionError("resolve_wiki_pages が検証前に呼ばれた")
+
+    monkeypatch.setattr(build_catalog.wiki_groups, "resolve_wiki_pages", boom)
+
+    bad_seeds_root = tmp_path / "seeds"
+    (bad_seeds_root / "groups").mkdir(parents=True)
+    (bad_seeds_root / "groups" / "bad.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:x\"\n"
+        "    slug: \"../escape\"\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(build_catalog, "SEEDS_DIR", bad_seeds_root)
+
+    errors = build_catalog.build(
+        tmp_path / "out.sqlite",
+        mini=False,
+        stats_db=None,
+        cache_dir=tmp_path / "cache",
+        offline=True,
+    )
+
+    assert any("slug" in e for e in errors)
+
+
 def test_出力ディレクトリが無くてもminiビルドが成功する(tmp_path):
     out = tmp_path / "not_yet" / "created" / "catalog-mini.sqlite"
 
@@ -827,3 +868,24 @@ def test_removeがどのメンバーにも一致しなければエラーにな�
     _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
 
     assert any("remove" in e for e in errors)
+
+
+def test_parentの循環はエラーになる(db_with_tags, tmp_path):
+    # 自己参照(slug: a の parent が a 自身)。page_is_hidden 相当の while 走査が
+    # ハングせずエラーを返すこと自体がこのテストの主眼
+    seed_dir = tmp_path / "groups"
+    seed_dir.mkdir()
+    (seed_dir / "cyclic.yaml").write_text(
+        "axis: attire\n"
+        "pages:\n"
+        "  - page: \"tag group:a\"\n"
+        "    slug: a\n"
+        "    ord: 1\n"
+        "    parent: a\n",
+        encoding="utf-8",
+    )
+
+    n, errors = build_catalog.import_groups(db_with_tags, seed_dir, tmp_path / "wiki_groups")
+
+    assert n == 0
+    assert any("循環" in e for e in errors)
