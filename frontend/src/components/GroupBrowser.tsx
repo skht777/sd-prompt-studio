@@ -13,17 +13,23 @@ type BrowserRow =
   | { kind: "axis"; axis: AxisFilter }
   | { kind: "group"; node: TagGroupNode; depth: number }
   | { kind: "tag"; hit: TagHit; depth: number; parentSlug: string }
-  | { kind: "pending"; slug: string; depth: number };
+  | { kind: "pending"; slug: string; depth: number; isError: boolean };
 
 interface GroupBrowserProps {
   onSelect: (hit: TagHit) => void;
+}
+
+// グループメンバー取得の結果(成功データ・失敗フラグ込み)
+interface MemberEntry {
+  hits?: TagHit[];
+  isError: boolean;
 }
 
 // ツリー + 展開状態を仮想スクロール用のフラット行列へ変換する
 function flatten(
   nodes: TagGroupNode[],
   expanded: ReadonlySet<string>,
-  members: ReadonlyMap<string, TagHit[] | undefined>,
+  members: ReadonlyMap<string, MemberEntry>,
   depth: number,
 ): BrowserRow[] {
   const rows: BrowserRow[] = [];
@@ -31,12 +37,17 @@ function flatten(
     rows.push({ kind: "group", node, depth });
     if (expanded.has(node.slug)) {
       rows.push(...flatten(node.children, expanded, members, depth + 1));
-      const hits = members.get(node.slug);
-      if (hits === undefined) {
-        rows.push({ kind: "pending", slug: node.slug, depth: depth + 1 });
+      const entry = members.get(node.slug);
+      if (entry?.hits === undefined) {
+        rows.push({
+          kind: "pending",
+          slug: node.slug,
+          depth: depth + 1,
+          isError: entry?.isError ?? false,
+        });
       } else {
         rows.push(
-          ...hits.map((hit) => ({
+          ...entry.hits.map((hit) => ({
             kind: "tag" as const,
             hit,
             depth: depth + 1,
@@ -98,8 +109,11 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
     queries: activeExpandedGroups.map((slug) => groupTagsOptions(slug)),
   });
   const members = useMemo(() => {
-    const map = new Map<string, TagHit[] | undefined>();
-    activeExpandedGroups.forEach((slug, i) => map.set(slug, memberQueries[i]?.data));
+    const map = new Map<string, MemberEntry>();
+    activeExpandedGroups.forEach((slug, i) => {
+      const q = memberQueries[i];
+      map.set(slug, { hits: q?.data, isError: q?.isError ?? false });
+    });
     return map;
   }, [activeExpandedGroups, memberQueries]);
 
@@ -187,7 +201,7 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
                 className="absolute inset-x-0 flex items-center px-3 text-xs text-muted/60"
                 style={{ ...style, paddingLeft: 12 + row.depth * 12 }}
               >
-                読み込み中…
+                {row.isError ? "取得に失敗しました" : "読み込み中…"}
               </p>
             );
           }
@@ -206,7 +220,9 @@ export function GroupBrowser({ onSelect }: GroupBrowserProps) {
         })}
       </div>
       {groups.isSuccess && rows.length === 0 && (
-        <p className="p-4 text-xs text-muted">この軸のグループはまだありません</p>
+        <p className="p-4 text-xs text-muted">
+          {axis === null ? "グループがありません" : "この軸のグループはまだありません"}
+        </p>
       )}
     </div>
   );

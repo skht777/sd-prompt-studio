@@ -117,7 +117,8 @@ describe("TagCatalog", () => {
     expect(await screen.findByText("school uniform")).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "" } });
-    expect(await screen.findByText("この軸のグループはまだありません")).toBeInTheDocument();
+    // axis 未選択(null)のままなので、Fix 5 の分岐で軸非選択用の文言になる
+    expect(await screen.findByText("グループがありません")).toBeInTheDocument();
   });
 
   it("openGroupすると即座にブラウズモードへ切り替わる", async () => {

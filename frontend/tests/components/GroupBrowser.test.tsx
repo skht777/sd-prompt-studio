@@ -229,4 +229,45 @@ describe("GroupBrowser", () => {
       false,
     );
   });
+
+  it("メンバー取得に失敗すると取得失敗の文言を出す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("attire-top--uniforms/tags")) {
+          return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve([]) });
+        }
+        if (url.includes("/tags")) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(TREE) });
+      }),
+    );
+    useCatalogStore.setState({
+      query: "",
+      axis: "attire",
+      expandedGroups: ["attire-top", "attire-top--uniforms"],
+      scrollTarget: null,
+    });
+    renderBrowser();
+
+    expect(await screen.findByText("取得に失敗しました")).toBeInTheDocument();
+  });
+
+  it("空状態文言は軸の有無で分岐する", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) }),
+    );
+
+    useCatalogStore.setState({ axis: "attire" });
+    const { unmount } = renderBrowser();
+    expect(await screen.findByText("この軸のグループはまだありません")).toBeInTheDocument();
+    unmount();
+
+    useCatalogStore.setState({ axis: null });
+    renderBrowser();
+    expect(await screen.findByText("グループがありません")).toBeInTheDocument();
+  });
 });
