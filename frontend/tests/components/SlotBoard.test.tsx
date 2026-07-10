@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotBoard } from "../../src/components/SlotBoard";
 import { useCatalogStore } from "../../src/stores/catalogStore";
@@ -192,5 +192,47 @@ describe("SlotBoard", () => {
     fireEvent.click(screen.getByRole("button", { name: "school uniform の詳細" }));
 
     expect(await screen.findByText(/学校制服/u)).toBeInTheDocument();
+  });
+
+  it("ⓘで開いたタグを削除して同名タグを再追加してもポップオーバーが再表示されない", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), attire: [{ name: "school uniform" }] },
+    });
+    renderBoard();
+
+    fireEvent.click(await screen.findByRole("button", { name: "school uniform の詳細" }));
+    expect(await screen.findByText(/学校制服/u)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "school uniform を削除" }));
+    expect(useSlotStore.getState().slots.attire).toHaveLength(0);
+
+    act(() => {
+      useSlotStore.getState().addTag("attire", "school uniform");
+    });
+    expect(
+      await screen.findByRole("button", { name: "school uniform の詳細" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/学校制服/u)).not.toBeInTheDocument();
+  });
+
+  it("重みポップオーバーを開いたタグを削除して同名タグを再追加してもポップオーバーが再表示されない", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), attire: [{ name: "school uniform" }] },
+    });
+    renderBoard();
+
+    fireEvent.click(await screen.findByRole("button", { name: "school uniform の重みを編集" }));
+    expect(screen.getByRole("slider")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "school uniform を削除" }));
+    expect(useSlotStore.getState().slots.attire).toHaveLength(0);
+
+    act(() => {
+      useSlotStore.getState().addTag("attire", "school uniform");
+    });
+    expect(
+      await screen.findByRole("button", { name: "school uniform の重みを編集" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   });
 });

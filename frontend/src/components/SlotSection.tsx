@@ -112,7 +112,18 @@ export function SlotSection({
               <button
                 type="button"
                 aria-label={`${tag.name} を削除`}
-                onClick={() => onRemove(axis, tag.name)}
+                onClick={() => {
+                  // 削除対象タグ名でポップオーバーが開いていれば先に閉じる。
+                  // 閉じずに onRemove だけ呼ぶと、同名タグを再追加した際に
+                  // 操作なしでポップオーバーが再表示されてしまう(state が tag.name 一致のまま残るため)
+                  if (openWeight === tag.name) {
+                    setOpenWeight(null);
+                  }
+                  if (openInfo === tag.name) {
+                    setOpenInfo(null);
+                  }
+                  onRemove(axis, tag.name);
+                }}
                 className="cursor-pointer text-muted hover:text-error"
               >
                 ×
