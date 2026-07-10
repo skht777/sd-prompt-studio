@@ -6,7 +6,8 @@ test("検索なしで軸→グループ→タグとブラウズして投入で�
   // クエリ空のまま軸チップ → グループ展開 → タグ投入
   // 軸チップは "服装"(exact)、グループ行の accessible name は "▸ 服装" (折りたたみ記号込み)で区別する
   await page.getByRole("button", { name: "服装", exact: true }).click();
-  await page.getByRole("button", { name: "▸ 服装" }).click(); // トップグループ
+  // トップグループの行を開く
+  await page.getByRole("button", { name: "▸ 服装" }).click();
   await page.getByRole("button", { name: /制服/u }).click();
   await page.getByText("school uniform", { exact: true }).click();
 
