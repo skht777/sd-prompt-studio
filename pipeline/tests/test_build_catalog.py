@@ -1079,3 +1079,113 @@ def test_存在しないslugへのhideはタイポとしてエラーになる(db
     _, errors = build_catalog.import_groups(db_with_tags, seed_dir, cache_dir)
 
     assert any("上書き対象のグループがありません" in e for e in errors)
+
+
+# --- _validate_starter_seeds / starters/presets.yaml 検証 ---
+
+
+def _starter(id="s1", cluster="c1", slots=None):
+    return {
+        "id": id, "label": "テスト", "icon": "🌱", "cluster": cluster,
+        "slots": slots or {
+            "subject": ["1girl", "solo"], "location": ["classroom"],
+            "time_weather": ["sunset"], "expression": ["looking away"],
+        },
+    }
+
+
+def test_starter構造検証は正しい種を通す():
+    errors = build_catalog._validate_starter_seeds({"starters": [_starter()]})
+    assert errors == []
+
+
+def test_starter構造検証は6軸外キーをエラーにする():
+    bad = _starter(slots={"subject": ["1girl"], "attire": ["towel"], "location": ["bathroom"]})
+    errors = build_catalog._validate_starter_seeds({"starters": [bad]})
+    assert any("attire" in e for e in errors)
+
+
+def test_starter構造検証は軸数とタグ数の範囲を強制する():
+    # 軸数 2(下限 3 未満)
+    few_axes = _starter(slots={"subject": ["1girl"], "location": ["beach"]})
+    # タグ数 8(上限 7 超): 4 軸で 2 タグずつ
+    many_tags = _starter(slots={
+        "subject": ["1girl", "solo"], "location": ["beach", "outdoors"],
+        "time_weather": ["day", "blue sky"], "activity": ["standing", "walking"],
+    })
+    assert build_catalog._validate_starter_seeds({"starters": [few_axes]})
+    assert build_catalog._validate_starter_seeds({"starters": [many_tags]})
+
+
+def test_starter構造検証はexpressionを2タグまでに制限する():
+    bad = _starter(slots={
+        "subject": ["1girl"], "location": ["classroom"],
+        "expression": ["smile", "blush", "embarrassed"],
+    })
+    errors = build_catalog._validate_starter_seeds({"starters": [bad]})
+    assert any("expression" in e for e in errors)
+
+
+def test_starter構造検証はid重複と空をエラーにする():
+    assert build_catalog._validate_starter_seeds({"starters": []})
+    dup = {"starters": [_starter(id="a"), _starter(id="a", cluster="c2")]}
+    assert any("重複" in e for e in build_catalog._validate_starter_seeds(dup))
+
+
+def test_starter構造検証はcluster窓の重複をエラーにする():
+    # 窓 = 定義順 3 件ずつ。1 窓目に同一 cluster が 2 つ
+    starters = [_starter(id=f"s{i}", cluster=c) for i, c in enumerate(["a", "a", "b"])]
+    errors = build_catalog._validate_starter_seeds({"starters": starters})
+    assert any("cluster" in e for e in errors)
+
+
+@pytest.fixture
+def db_with_axis(db_with_tags):
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+    return db_with_tags
+
+
+STARTER_OK_YAML = """starters:
+  - id: ok
+    label: "テスト"
+    icon: "🌱"
+    cluster: c1
+    slots:
+      subject: [1girl, solo]
+      location: [classroom]
+      time_weather: [sunset]
+      expression: [looking away]
+"""
+
+
+def test_seeds検証はstartersの存在しないタグを検出する(db_with_axis, tmp_path):
+    _write_seed(
+        tmp_path / "starters", "presets.yaml",
+        STARTER_OK_YAML.replace("classroom", "no_such_place"),
+    )
+    errors = build_catalog.validate_seeds(db_with_axis, tmp_path)
+    assert any("no_such_place" in e for e in errors)
+
+
+def test_seeds検証はstartersの軸違いタグを検出する(db_with_axis, tmp_path):
+    # classroom は location 軸。expression スロットに置くと軸違い
+    _write_seed(
+        tmp_path / "starters", "presets.yaml",
+        STARTER_OK_YAML.replace("expression: [looking away]", "expression: [classroom]"),
+    )
+    errors = build_catalog.validate_seeds(db_with_axis, tmp_path)
+    assert any("軸" in e and "classroom" in e for e in errors)
+
+
+def test_seeds検証はstartersのsubjectを静的シードで検証する(db_with_axis, tmp_path):
+    # subject は catalog の axis(1girl は appearance 分類)でなく slots/subject.yaml で検証する
+    _write_seed(tmp_path / "slots", "subject.yaml", "tags:\n  - 1girl\n  - solo\n")
+    _write_seed(
+        tmp_path / "starters", "presets.yaml",
+        STARTER_OK_YAML.replace("subject: [1girl, solo]", "subject: [1girl, smile]"),
+    )
+    errors = build_catalog.validate_seeds(db_with_axis, tmp_path)
+    assert any("subject" in e and "smile" in e for e in errors)
+    # 正しい YAML はエラーなし(axis 未分類タグは存在チェックのみで通る)
+    _write_seed(tmp_path / "starters", "presets.yaml", STARTER_OK_YAML)
+    assert [e for e in build_catalog.validate_seeds(db_with_axis, tmp_path) if "starters" in e] == []
