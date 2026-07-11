@@ -506,7 +506,7 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 10);
+        assert_eq!(n, 11);
         // 読み取り専用: 書き込みは失敗する
         assert!(conn.execute("DELETE FROM tags", []).is_err());
     }
@@ -760,12 +760,12 @@ mod tests {
         let names = vec![
             "school uniform".to_string(),
             "serafuku".to_string(),
-            "classroom".to_string(), // 訳なし
+            "1girl".to_string(), // 訳なし
         ];
         let map = catalog.lookup_translations(&names).unwrap();
         assert_eq!(map["school uniform"].ja.as_deref(), Some("学校制服"));
         assert_eq!(map["serafuku"].ja_source.as_deref(), Some("machine"));
-        assert!(!map.contains_key("classroom")); // 訳がないタグは含まれない
+        assert!(!map.contains_key("1girl")); // 訳がないタグは含まれない
     }
 
     #[test]

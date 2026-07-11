@@ -119,10 +119,21 @@ mod tests {
         let first = &list[0];
         assert_eq!(first["id"], "quiet-afterschool");
         assert_eq!(first["cluster"], "indoor-calm");
-        // slots は {axis: [{name, ja, ja_source}]} 形式
+        // slots は {axis: [{name, ja, ja_source}]} 形式。
+        // 翻訳付与の配線を陽性検証する(fixture: classroom=教室/manual、sunset=夕焼け/machine)
+        let location = first["slots"]["location"].as_array().unwrap();
+        assert_eq!(location[0]["name"], "classroom");
+        assert_eq!(location[0]["ja"], "教室");
+        assert_eq!(location[0]["ja_source"], "manual");
+        let time_weather = first["slots"]["time_weather"].as_array().unwrap();
+        assert_eq!(time_weather[0]["name"], "sunset");
+        assert_eq!(time_weather[0]["ja"], "夕焼け");
+        assert_eq!(time_weather[0]["ja_source"], "machine");
+        // 訳なしタグは ja が null(キー自体は出す — TagHit と同じ)
         let subject = first["slots"]["subject"].as_array().unwrap();
         assert_eq!(subject[0]["name"], "1girl");
-        assert!(subject[0].get("ja").is_some()); // null でもキーは出す(TagHit と同じ)
+        assert!(subject[0].get("ja").is_some());
+        assert!(subject[0]["ja"].is_null());
     }
 
     #[tokio::test]

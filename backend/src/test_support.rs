@@ -35,16 +35,21 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
           ('hatsune miku', 4, NULL, 110000),
           ('watercolor (medium)', 0, NULL, 60000),
           ('^_^', 0, 'expression', 71068),
-          ('long hair', 0, 'appearance', 3000000);
+          ('long hair', 0, 'appearance', 3000000),
+          ('sunset', 0, 'time_weather', 250000);
 
         INSERT INTO aliases(antecedent, consequent) VALUES
           ('seifuku', 'school uniform'),
           ('miku hatsune', 'hatsune miku');
 
+        -- classroom/sunset は starters(quiet-afterschool)の翻訳付与を陽性検証するための訳
+        -- (manual/machine の両出典を用意し、種タグの先取りは sunset 1 件に留める)
         INSERT INTO translations(tag, ja, ja_norm, source) VALUES
           ('school uniform', '学校制服', '学校制服', 'manual'),
           ('smile', '笑顔', '笑顔', 'manual'),
-          ('serafuku', 'セーラー服', 'せーらー服', 'machine');
+          ('serafuku', 'セーラー服', 'せーらー服', 'machine'),
+          ('classroom', '教室', '教室', 'manual'),
+          ('sunset', '夕焼け', '夕焼け', 'machine');
 
         -- rowid = tags.rowid 契約(M1a 凍結)。aliases 列はエイリアス + かな展開
         INSERT INTO search_index(rowid, name, ja_norm, aliases)
