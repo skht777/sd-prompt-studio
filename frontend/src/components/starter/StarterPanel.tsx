@@ -50,12 +50,12 @@ export function StarterPanel() {
     prevEmpty.current = boardEmpty;
   }, [boardEmpty, setCollapsed, setExpanded]);
 
-  if (mode === "hidden" || starters.data === undefined || starters.data.length === 0) {
-    return null;
-  }
-
-  const totalPages = Math.ceil(starters.data.length / 3);
-  const visible = starters.data.slice(page * 3, page * 3 + 3);
+  // 対象6軸が全て埋まって非表示(hidden)になっても、Undoトーストは適用直後の
+  // 復元手段として独立に表示し続ける(spec §2.2: パネル/バーの表示条件と混同しない)
+  const { data } = starters;
+  const showBody = mode !== "hidden" && data !== undefined && data.length > 0;
+  const totalPages = data === undefined ? 0 : Math.ceil(data.length / 3);
+  const visible = data === undefined ? [] : data.slice(page * 3, page * 3 + 3);
 
   const apply = (starter: Starter) => {
     const names: Partial<Record<StarterAxis, string[]>> = {};
@@ -84,79 +84,80 @@ export function StarterPanel() {
 
   return (
     <>
-      {mode === "bar" ? (
-        <button
-          type="button"
-          data-testid="starter-bar"
-          onClick={() => (boardEmpty ? setCollapsed(false) : setExpanded(true))}
-          className="mx-4 mt-2 flex w-[calc(100%-2rem)] cursor-pointer items-center gap-2 rounded-lg border border-line bg-s1 px-3 py-1.5 text-xs text-muted hover:border-accent/40 hover:text-fg"
-        >
-          <span>🌱</span>
-          <span>シーンの種 — 空いている軸(場所・時間・構図…)をまとめて埋める</span>
-          <span className="ml-auto">▾</span>
-        </button>
-      ) : (
-        <div
-          data-testid="starter-panel"
-          className="mx-4 mt-2 rounded-lg border border-line bg-s1 p-3"
-        >
-          <div className="text-sm text-fg">何を作るか決まっていなくても大丈夫。</div>
-          <p className="mb-2 text-xs text-muted">
-            シーンの種をひとつ選ぶと、場所・時間・構図などが入ります。あとから全部変えられます。
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {visible.map((starter) => (
-              <StarterCard key={starter.id} starter={starter} onApply={apply} />
-            ))}
+      {showBody &&
+        (mode === "bar" ? (
+          <button
+            type="button"
+            data-testid="starter-bar"
+            onClick={() => (boardEmpty ? setCollapsed(false) : setExpanded(true))}
+            className="mx-4 mt-2 flex w-[calc(100%-2rem)] cursor-pointer items-center gap-2 rounded-lg border border-line bg-s1 px-3 py-1.5 text-xs text-muted hover:border-accent/40 hover:text-fg"
+          >
+            <span>🌱</span>
+            <span>シーンの種 — 空いている軸(場所・時間・構図…)をまとめて埋める</span>
+            <span className="ml-auto">▾</span>
+          </button>
+        ) : (
+          <div
+            data-testid="starter-panel"
+            className="mx-4 mt-2 rounded-lg border border-line bg-s1 p-3"
+          >
+            <div className="text-sm text-fg">何を作るか決まっていなくても大丈夫。</div>
+            <p className="mb-2 text-xs text-muted">
+              シーンの種をひとつ選ぶと、場所・時間・構図などが入ります。あとから全部変えられます。
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {visible.map((starter) => (
+                <StarterCard key={starter.id} starter={starter} onApply={apply} />
+              ))}
+            </div>
+            <div className="mt-2 flex items-center gap-4 text-xs text-muted">
+              <button
+                type="button"
+                onClick={() => nextPage(totalPages)}
+                className="cursor-pointer hover:text-fg"
+              >
+                🎲 別の3案
+              </button>
+              <button
+                type="button"
+                onClick={() => (boardEmpty ? setCollapsed(true) : setExpanded(false))}
+                className="cursor-pointer hover:text-fg"
+              >
+                — まっさらで始める
+              </button>
+              <span className="ml-auto flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setExpressionDesignerOpen(true)}
+                  className="cursor-pointer hover:text-fg"
+                >
+                  🎭 気分から
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestSearchFocus()}
+                  className="cursor-pointer hover:text-fg"
+                >
+                  🔍 キャラから
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className="cursor-pointer hover:text-fg"
+                >
+                  ↥ 取り込む
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecipeListOpen(true)}
+                  className="cursor-pointer hover:text-fg"
+                >
+                  ◫ レシピ
+                </button>
+              </span>
+            </div>
           </div>
-          <div className="mt-2 flex items-center gap-4 text-xs text-muted">
-            <button
-              type="button"
-              onClick={() => nextPage(totalPages)}
-              className="cursor-pointer hover:text-fg"
-            >
-              🎲 別の3案
-            </button>
-            <button
-              type="button"
-              onClick={() => (boardEmpty ? setCollapsed(true) : setExpanded(false))}
-              className="cursor-pointer hover:text-fg"
-            >
-              — まっさらで始める
-            </button>
-            <span className="ml-auto flex gap-3">
-              <button
-                type="button"
-                onClick={() => setExpressionDesignerOpen(true)}
-                className="cursor-pointer hover:text-fg"
-              >
-                🎭 気分から
-              </button>
-              <button
-                type="button"
-                onClick={() => requestSearchFocus()}
-                className="cursor-pointer hover:text-fg"
-              >
-                🔍 キャラから
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="cursor-pointer hover:text-fg"
-              >
-                ↥ 取り込む
-              </button>
-              <button
-                type="button"
-                onClick={() => setRecipeListOpen(true)}
-                className="cursor-pointer hover:text-fg"
-              >
-                ◫ レシピ
-              </button>
-            </span>
-          </div>
-        </div>
-      )}
+        ))}
       {undoState !== null && (
         <StarterUndoToast
           label={undoState.label}

@@ -104,4 +104,48 @@ describe("StarterPanel", () => {
     useSlotStore.setState({ slots: emptySlots() });
     expect(await screen.findByTestId("starter-panel")).toBeTruthy();
   });
+
+  it("適用で対象6軸が全て埋まってもUndoトーストが出て戻せる", async () => {
+    // quiet-afterschool(3軸)では6軸に届かないため、専用の5軸種(subject/expression/
+    // framing/location/time_weather)を用意し、activity は事前に1タグ埋めておく
+    const FULL_AXES_STARTER = {
+      id: "full-axes-test",
+      label: "全軸テスト",
+      icon: "🧪",
+      cluster: "test",
+      slots: {
+        subject: [{ name: "1girl", ja: null, ja_source: null }],
+        expression: [{ name: "smile", ja: "笑顔", ja_source: "manual" }],
+        framing: [{ name: "upper body", ja: null, ja_source: null }],
+        location: [{ name: "classroom", ja: "教室", ja_source: "manual" }],
+        time_weather: [{ name: "sunset", ja: "夕焼け", ja_source: "machine" }],
+      },
+    };
+    useSlotStore.setState({
+      slots: { ...emptySlots(), activity: [{ name: "sitting" }] },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([FULL_AXES_STARTER]) }),
+    );
+    renderPanel();
+    // 非空ボードなのでバー表示 → 展開 → 種を適用
+    fireEvent.click(await screen.findByTestId("starter-bar"));
+    fireEvent.click(await screen.findByTestId("starter-card-full-axes-test"));
+    // 対象6軸が全て埋まりパネル/バーは消える(hidden)
+    expect(screen.queryByTestId("starter-panel")).toBeNull();
+    expect(screen.queryByTestId("starter-bar")).toBeNull();
+    // それでもUndoトーストは表示され、元に戻すで適用分が消える
+    const toast = await screen.findByTestId("starter-undo-toast");
+    expect(toast.textContent).toContain("全軸テスト");
+    expect(toast.textContent).toContain("5 タグ");
+    fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+    expect(useSlotStore.getState().slots.subject).toEqual([]);
+    expect(useSlotStore.getState().slots.expression).toEqual([]);
+    expect(useSlotStore.getState().slots.framing).toEqual([]);
+    expect(useSlotStore.getState().slots.location).toEqual([]);
+    expect(useSlotStore.getState().slots.time_weather).toEqual([]);
+    // activity は種が触っていないので残る
+    expect(useSlotStore.getState().slots.activity).toEqual([{ name: "sitting" }]);
+  });
 });
