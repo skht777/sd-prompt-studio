@@ -49,19 +49,33 @@ export function PreviewPane() {
   // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)。
   // LoRA のみ(スロット空)でもプレビューは生かす(§7 別レーン契約)
   const isEmpty = Object.keys(debouncedPayload).length === 0 && loras.length === 0;
-  const prompt = isEmpty ? "" : (compose.data?.prompt ?? "");
-  const negative = isEmpty ? "" : (compose.data?.negative ?? "");
-  const total = isEmpty ? 0 : (compose.data?.tokens.total ?? 0);
-  const negativeTotal = isEmpty ? 0 : (compose.data?.negative_tokens.total ?? 0);
-  const chunkCount = isEmpty ? 0 : (compose.data?.tokens.chunks.length ?? 0);
-  const perTag = isEmpty ? [] : (compose.data?.tokens.per_tag ?? []);
-  const loraSuffix = isEmpty ? "" : (compose.data?.lora_suffix ?? "");
+
+  // 空ボードでは採点 UI(0/75 バー・空の警告・無効コピー)を出さず、将来の便益だけ 1 行示す(spec §2.4)。
+  // ImportModal 等の描画は BuilderPage に集約済みなのでこの早期 return でモーダルは消えない
+  if (isEmpty) {
+    return (
+      <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-s1 p-4">
+        <p className="text-sm text-muted">
+          種やタグを選ぶと、ここでトークン数とモデル向け文法を自動確認します
+        </p>
+      </aside>
+    );
+  }
+
+  // ここに到達する時点で isEmpty は必ず false(空ボードは上の早期 return で返している)
+  const prompt = compose.data?.prompt ?? "";
+  const negative = compose.data?.negative ?? "";
+  const total = compose.data?.tokens.total ?? 0;
+  const negativeTotal = compose.data?.negative_tokens.total ?? 0;
+  const chunkCount = compose.data?.tokens.chunks.length ?? 0;
+  const perTag = compose.data?.tokens.per_tag ?? [];
+  const loraSuffix = compose.data?.lora_suffix ?? "";
 
   // モデル切替時、placeholderData は新結果が届くまで旧モデルの結果を表示し続けるため、
   // isFetching/isPlaceholderData の間は「更新中」を示しコピーを封じる(古い結果のコピー事故を防ぐ)
-  const isStale = !isEmpty && (compose.isPlaceholderData || compose.isFetching);
+  const isStale = compose.isPlaceholderData || compose.isFetching;
   // isStale 中(旧結果表示中)は警告も古い可能性があるため出さない(M2a のコピー保護と同方針)
-  const warnings = isEmpty || isStale ? [] : (compose.data?.warnings ?? []);
+  const warnings = isStale ? [] : (compose.data?.warnings ?? []);
 
   return (
     <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-s1 p-4">

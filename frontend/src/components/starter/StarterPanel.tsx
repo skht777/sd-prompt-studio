@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { startersOptions } from "../../hooks/api/starters";
+import { useCatalogStore } from "../../stores/catalogStore";
 import { useSlotStore } from "../../stores/slotStore";
 import { useUiStore } from "../../stores/uiStore";
 import { STARTER_AXES } from "../../types/starters";
@@ -30,6 +31,10 @@ export function StarterPanel() {
   const setCollapsed = useUiStore((s) => s.setStarterCollapsed);
   const setExpanded = useUiStore((s) => s.setStarterExpanded);
   const nextPage = useUiStore((s) => s.nextStarterPage);
+  const setImportOpen = useUiStore((s) => s.setImportOpen);
+  const setRecipeListOpen = useUiStore((s) => s.setRecipeListOpen);
+  const setExpressionDesignerOpen = useUiStore((s) => s.setExpressionDesignerOpen);
+  const requestSearchFocus = useCatalogStore((s) => s.requestSearchFocus);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
 
   const mode = deriveStarterMode(slots, collapsed, expanded);
@@ -119,6 +124,36 @@ export function StarterPanel() {
             >
               — まっさらで始める
             </button>
+            <span className="ml-auto flex gap-3">
+              <button
+                type="button"
+                onClick={() => setExpressionDesignerOpen(true)}
+                className="cursor-pointer hover:text-fg"
+              >
+                🎭 気分から
+              </button>
+              <button
+                type="button"
+                onClick={() => requestSearchFocus()}
+                className="cursor-pointer hover:text-fg"
+              >
+                🔍 キャラから
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="cursor-pointer hover:text-fg"
+              >
+                ↥ 取り込む
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecipeListOpen(true)}
+                className="cursor-pointer hover:text-fg"
+              >
+                ◫ レシピ
+              </button>
+            </span>
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StarterPanel } from "../../../src/components/starter/StarterPanel";
+import { useCatalogStore } from "../../../src/stores/catalogStore";
 import { emptySlots, useSlotStore } from "../../../src/stores/slotStore";
 import { useUiStore } from "../../../src/stores/uiStore";
 
@@ -34,7 +35,15 @@ function renderPanel() {
 describe("StarterPanel", () => {
   beforeEach(() => {
     useSlotStore.setState({ slots: emptySlots() });
-    useUiStore.setState({ starterCollapsed: false, starterExpanded: false, starterPage: 0 });
+    useUiStore.setState({
+      starterCollapsed: false,
+      starterExpanded: false,
+      starterPage: 0,
+      importOpen: false,
+      recipeListOpen: false,
+      expressionDesignerOpen: false,
+    });
+    useCatalogStore.setState({ searchFocusRequested: false });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(STARTERS) }),
@@ -73,6 +82,15 @@ describe("StarterPanel", () => {
     const bar = await screen.findByTestId("starter-bar");
     fireEvent.click(bar);
     expect(await screen.findByTestId("starter-panel")).toBeTruthy();
+  });
+
+  it("補助導線が対応するモーダルとフォーカスを予約する", async () => {
+    renderPanel();
+    await screen.findByTestId("starter-panel");
+    fireEvent.click(screen.getByRole("button", { name: "🎭 気分から" }));
+    expect(useUiStore.getState().expressionDesignerOpen).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "🔍 キャラから" }));
+    expect(useCatalogStore.getState().searchFocusRequested).toBe(true);
   });
 
   it("手動で畳んでも全タグ削除で空ボードに戻るとパネルが再表示される", async () => {

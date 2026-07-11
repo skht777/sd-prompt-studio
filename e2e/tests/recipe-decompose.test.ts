@@ -6,11 +6,13 @@ test("インポート→警告修正→レシピ保存の主要フローが通�
   await expect(page.getByLabel("モデル")).not.toHaveValue("");
 
   // インポート: ミニカタログの語彙 + プリセット品質タグ + Pony 方言タグ
-  await page.getByRole("button", { name: "インポート" }).click();
+  // 空ボードでは PreviewPane の採点 UI が早期 return で消えるため、
+  // スタートパネルの補助導線「↥ 取り込む」からインポートを開く
+  await page.getByRole("button", { name: "↥ 取り込む" }).click();
   await page
     .getByPlaceholder(/既存のプロンプトを貼り付け/u)
     .fill("masterpiece, 1girl, (smile:0.8), classroom, score_9");
-  await page.getByRole("button", { name: "取り込む" }).click();
+  await page.getByRole("button", { name: "取り込む", exact: true }).click();
   await expect(page.getByText("スロットへ反映しました")).toBeVisible();
   // 品質タグの除去が notes で通知される
   await expect(page.getByText(/品質タグを除去しました/u)).toBeVisible();
