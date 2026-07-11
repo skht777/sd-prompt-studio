@@ -9,6 +9,7 @@ pub mod presets;
 pub mod query_norm;
 pub mod recipes;
 pub mod rules;
+pub mod starters;
 pub mod styles;
 pub mod tag_text;
 pub mod tokens;
