@@ -5,5 +5,6 @@ pub mod health;
 pub mod loras;
 pub mod presets;
 pub mod recipes;
+pub mod starters;
 pub mod support;
 pub mod tags;

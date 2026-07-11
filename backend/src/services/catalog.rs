@@ -53,6 +53,13 @@ pub struct TagDetail {
     pub groups: Vec<TagGroupRef>,
 }
 
+/// 種カード表示用の翻訳エントリ(DB 列 source は API では `ja_source`)
+#[derive(Debug, Clone)]
+pub struct TranslationEntry {
+    pub ja: Option<String>,
+    pub ja_source: Option<String>,
+}
+
 /// タグが属するグループへの参照(TagDetail.groups / 横歩きの入口)
 #[derive(Debug, Serialize)]
 pub struct TagGroupRef {
@@ -249,6 +256,33 @@ impl Catalog {
                     TagRouteInfo {
                         axis: r.get(1)?,
                         category: r.get(2)?,
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(map)
+    }
+
+    /// 複数タグ名の日本語訳と出典を1クエリで引く(starters のカード表示用)
+    /// - 訳が存在しないタグは結果に含まれない
+    pub fn lookup_translations(
+        &self,
+        names: &[String],
+    ) -> Result<HashMap<String, TranslationEntry>, CatalogError> {
+        if names.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let conn = self.open()?;
+        let placeholders = vec!["?"; names.len()].join(", ");
+        let sql = format!("SELECT tag, ja, source FROM translations WHERE tag IN ({placeholders})");
+        let mut stmt = conn.prepare(&sql)?;
+        let map = stmt
+            .query_map(rusqlite::params_from_iter(names.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    TranslationEntry {
+                        ja: r.get(1)?,
+                        ja_source: r.get(2)?,
                     },
                 ))
             })?
@@ -717,6 +751,21 @@ mod tests {
     fn 空のタグ名リストは空マップを返す() {
         let cat = build_test_catalog();
         assert!(Catalog::new(&cat.path).lookup_axes(&[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn 複数タグの翻訳と出典を一括で引ける() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+        let names = vec![
+            "school uniform".to_string(),
+            "serafuku".to_string(),
+            "classroom".to_string(), // 訳なし
+        ];
+        let map = catalog.lookup_translations(&names).unwrap();
+        assert_eq!(map["school uniform"].ja.as_deref(), Some("学校制服"));
+        assert_eq!(map["serafuku"].ja_source.as_deref(), Some("machine"));
+        assert!(!map.contains_key("classroom")); // 訳がないタグは含まれない
     }
 
     #[test]
