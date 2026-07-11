@@ -20,7 +20,7 @@ test("空ボードで種を適用しUndoで戻せる", async ({ page }) => {
   });
 
   // Undo で適用分が消え、空ボードに戻ってパネルが再表示される
-  await page.getByRole("button", { name: "元に戻す" }).click();
+  await page.getByTestId("starter-undo-toast").getByRole("button", { name: "元に戻す" }).click();
   await expect(page.getByTestId("slot-location")).not.toContainText("classroom");
   await expect(page.getByTestId("starter-panel")).toBeVisible();
 });
