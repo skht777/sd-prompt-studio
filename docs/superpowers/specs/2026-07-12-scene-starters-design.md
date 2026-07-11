@@ -179,7 +179,7 @@ starters:
 | 1 | quiet-afterschool | 静かな放課後 | indoor-calm | subject: 1girl, solo / location: classroom / time_weather: sunset / expression: looking away / framing: upper body |
 | 2 | rainy-street | 雨の街を急ぐ | outdoor-motion | subject: 1girl, solo / location: street / time_weather: rain / activity: walking / framing: from side |
 | 3 | after-bath | 湯上がりの気配 | intimate | subject: 1girl, solo / location: bathroom / time_weather: steam / expression: embarrassed / framing: from above |
-| 4 | straight-portrait | まっすぐなポートレート | portrait | subject: 1girl, solo / expression: light smile / framing: portrait, looking at viewer / location: outdoors |
+| 4 | straight-portrait | まっすぐなポートレート | portrait | subject: 1girl, solo / expression: light smile / framing: portrait / activity: looking at viewer / location: outdoors |
 | 5 | festival-night | 祭りの夜 | outdoor-night | subject: 1girl, solo / location: lantern / time_weather: night / framing: looking back |
 | 6 | bedroom-invite | ベッドの誘い | intimate | subject: 1girl, solo / location: on bed, lamp / time_weather: night / expression: seductive smile / activity: lying |
 | 7 | night-room | 夜の自室でくつろぐ | indoor-night | subject: 1girl, solo / location: bedroom / time_weather: night / activity: sitting |
@@ -196,6 +196,7 @@ starters:
   「湯上がり」は 6 軸内の `steam`(time_weather)で表現する
 - `festival`(2,096・axis 未分類)・`summer festival`(1,026)→ post 数・軸分類が弱く
   `lantern`(17,491・location)で代替
+- `looking at viewer` は framing 想定だったが catalog の axis は activity → activity スロットへ移動(2026-07-12 実カタログ突合)
 
 品質基準(全種共通。§3 の制約と §8 のテストで強制):
 

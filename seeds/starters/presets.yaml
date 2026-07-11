@@ -40,7 +40,8 @@ starters:
     slots:
       subject: [1girl, solo]
       expression: [light smile]
-      framing: [portrait, looking at viewer]
+      framing: [portrait]
+      activity: [looking at viewer]
       location: [outdoors]
   - id: festival-night
     label: "祭りの夜"
