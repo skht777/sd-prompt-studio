@@ -17,4 +17,13 @@ describe("uiStore", () => {
     useUiStore.getState().setImportOpen(false);
     expect(useUiStore.getState().importOpen).toBe(false);
   });
+
+  it("別の3案は総ページ数で循環する", () => {
+    useUiStore.setState({ starterPage: 0 });
+    useUiStore.getState().nextStarterPage(3);
+    expect(useUiStore.getState().starterPage).toBe(1);
+    useUiStore.getState().nextStarterPage(3);
+    useUiStore.getState().nextStarterPage(3);
+    expect(useUiStore.getState().starterPage).toBe(0);
+  });
 });
