@@ -506,7 +506,7 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 11);
+        assert_eq!(n, 43);
         // 読み取り専用: 書き込みは失敗する
         assert!(conn.execute("DELETE FROM tags", []).is_err());
     }
@@ -613,11 +613,12 @@ mod tests {
         let cat = build_test_catalog();
         let catalog = Catalog::new(&cat.path);
 
-        // "s" 前方一致(フォールバック)は smile / serafuku / school uniform を拾うが、
-        // expression 絞りで smile のみ
+        // "s" 前方一致(フォールバック)は smile / serafuku / school uniform / seductive smile
+        // 等を拾うが、expression 絞りで smile と seductive smile(starters 語彙)のみ
+        // (post_count 降順: smile が先)
         let hits = catalog.search("s", Some("expression"), 50).unwrap();
 
-        assert_eq!(names(&hits), ["smile"]);
+        assert_eq!(names(&hits), ["smile", "seductive smile"]);
     }
 
     #[test]
