@@ -1226,3 +1226,11 @@ def test_seeds検証はaxis未分類タグを存在チェックのみで通す(d
     )
     errors = [e for e in build_catalog.validate_seeds(db_with_axis, tmp_path) if "starters" in e]
     assert errors == []
+
+
+def test_実starters_seedsが構造検証を通る():
+    # 実ファイルの回帰ガード(catalog 突合は本番ビルド時に validate_seeds が行う)
+    # SEEDS_DIR の再利用は実 groups seeds テスト(:966 付近)と同じ流儀
+    real = build_catalog.SEEDS_DIR / "starters" / "presets.yaml"
+    data = yaml.safe_load(real.read_text(encoding="utf-8"))
+    assert build_catalog._validate_starter_seeds(data) == []
