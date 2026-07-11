@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { LoraRef } from "../types/loras";
+import { STARTER_AXES } from "../types/starters";
+import type { StarterAxis } from "../types/starters";
 import { SLOT_AXES, isSlotAxis } from "../types/slots";
 import type { SlotAxis, SlotTag } from "../types/slots";
 import type { AutoFix, OutputProfile } from "../types/validate";
@@ -20,6 +22,9 @@ interface SlotState {
   dismissWarning: (key: string) => void;
   setSlots: (incoming: Partial<Record<SlotAxis, SlotTag[]>>) => void;
   applyFix: (fix: AutoFix) => void;
+  applyStarter: (
+    starterSlots: Partial<Record<StarterAxis, string[]>>,
+  ) => { axis: SlotAxis; name: string }[];
   loras: LoraRef[];
   setLoras: (loras: LoraRef[]) => void;
   recipeId: number | null;
@@ -146,6 +151,25 @@ export const useSlotStore = create<SlotState>((set) => ({
       }
       return { slots };
     }),
+  // シーンの種を適用する(starters spec §2.2)
+  // - 空いている軸のみ埋める(既にタグがある軸はスキップ — キャラ断片との合成を壊さない)
+  // - 追加した (axis, name) の配列を返す。Undo はこれを removeTag で逆再生する
+  applyStarter: (starterSlots) => {
+    const added: { axis: SlotAxis; name: string }[] = [];
+    set((s) => {
+      const next = { ...s.slots };
+      for (const axis of STARTER_AXES) {
+        const names = starterSlots[axis];
+        const canFill = names !== undefined && names.length > 0 && next[axis].length === 0;
+        if (canFill) {
+          next[axis] = names.map((name) => ({ name }));
+          added.push(...names.map((name) => ({ axis: axis as SlotAxis, name })));
+        }
+      }
+      return added.length > 0 ? { slots: next } : s;
+    });
+    return added;
+  },
   loras: [],
   setLoras: (loras) => set({ loras }),
   recipeId: null,
