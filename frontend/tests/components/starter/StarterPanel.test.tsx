@@ -82,6 +82,9 @@ describe("StarterPanel", () => {
     const bar = await screen.findByTestId("starter-bar");
     fireEvent.click(bar);
     expect(await screen.findByTestId("starter-panel")).toBeTruthy();
+    // 手動展開後に種を適用すると、手動展開フラグが下りて自動的に縮退へ戻る(spec §2.3)
+    fireEvent.click(screen.getByTestId("starter-card-quiet-afterschool"));
+    expect(useUiStore.getState().starterExpanded).toBe(false);
   });
 
   it("補助導線が対応するモーダルとフォーカスを予約する", async () => {

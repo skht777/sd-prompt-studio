@@ -156,6 +156,9 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert!(body[0]["slots"]["subject"][0]["ja"].is_null());
+        // location[0](classroom)は正常系なら「教室」が入る軸。catalog 不在の縮退で
+        // ja が確実に null(=翻訳照会がスキップされた)ことを検証する
+        // (subject[0]=1girl は正常系でも訳なしのため、縮退の有無を判別できない)
+        assert!(body[0]["slots"]["location"][0]["ja"].is_null());
     }
 }

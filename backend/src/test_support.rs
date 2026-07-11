@@ -46,7 +46,7 @@ fn seed_tags_and_aliases(conn: &Connection) {
           ('watercolor (medium)', 0, NULL, 60000),
           ('^_^', 0, 'expression', 71068),
           ('long hair', 0, 'appearance', 3000000),
-          ('sunset', 0, 'time_weather', 250000),
+          ('sunset', 0, 'time_weather', 180000),
           -- 種の品質ゲート(starter_quality.rs)向けの語彙整合: starters/presets.yaml の
           -- 全 35 タグから既存(1girl/classroom/sunset)を除いた 32 タグ。
           -- post_count は pipeline/fixtures/danbooru.csv と同期
