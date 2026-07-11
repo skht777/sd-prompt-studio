@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 interface StarterUndoToastProps {
   label: string;
@@ -8,11 +8,17 @@ interface StarterUndoToastProps {
 }
 
 // 種の適用トースト: 「『◯◯』から N タグを追加 — 元に戻す」。8 秒で自動消滅
+// - タイマーはマウント時に 1 回だけ張る(親の再レンダーで onClose の参照が変わっても
+//   タイマーを張り直さない。onClose は ref 経由で常に最新を呼ぶ)
 export function StarterUndoToast({ label, count, onUndo, onClose }: StarterUndoToastProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    const timer = setTimeout(onClose, 8000);
+    const timer = setTimeout(() => onCloseRef.current(), 8000);
     return () => clearTimeout(timer);
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- マウント時 1 回のみ張る意図的な設計
+  }, []);
 
   return (
     <div
