@@ -4,8 +4,8 @@ import { composeOptions, toComposePayload } from "../hooks/api/compose";
 import { modelPresetsOptions } from "../hooks/api/presets";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useSlotStore } from "../stores/slotStore";
+import { useUiStore } from "../stores/uiStore";
 import { BudgetBar } from "./BudgetBar";
-import { ImportModal } from "./ImportModal";
 import { WarningList } from "./WarningList";
 
 type CopyState = "idle" | "copied" | "failed";
@@ -43,7 +43,7 @@ export function PreviewPane() {
   const preset = presets.data?.find((p) => p.id === modelId);
   const [positiveCopy, setPositiveCopy] = useState<CopyState>("idle");
   const [negativeCopy, setNegativeCopy] = useState<CopyState>("idle");
-  const [importOpen, setImportOpen] = useState(false);
+  const setImportOpen = useUiStore((s) => s.setImportOpen);
 
   // placeholderData は enabled: false でも直前の成功 data を残すため、
   // 空ペイロード時は表示を明示的に空へ戻す(古い結果のコピー事故を防ぐ)。
@@ -173,7 +173,6 @@ export function PreviewPane() {
           </div>
         </div>
       )}
-      {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
     </aside>
   );
 }

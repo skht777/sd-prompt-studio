@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createRecipe, updateRecipe } from "../hooks/api/recipes";
 import { recipeSnapshot, useSlotStore } from "../stores/slotStore";
+import { useUiStore } from "../stores/uiStore";
 import type { SlotAxis, SlotTag } from "../types/slots";
-import { RecipeListModal } from "./RecipeListModal";
 
 // 空スロットを落としたレシピ保存用 slots(compose payload と同じ規則)
 function toRecipeSlots(slots: Record<SlotAxis, SlotTag[]>): Partial<Record<SlotAxis, SlotTag[]>> {
@@ -18,7 +18,7 @@ export function RecipeControls() {
   const recipeName = useSlotStore((s) => s.recipeName);
   const savedSnapshot = useSlotStore((s) => s.savedSnapshot);
   const [saveOpen, setSaveOpen] = useState(false);
-  const [listOpen, setListOpen] = useState(false);
+  const setListOpen = useUiStore((s) => s.setRecipeListOpen);
 
   // LoRA のみの新規ボードも「未保存」扱いにする(M3 設計 §7)
   const hasContent = Object.values(slots).some((tags) => tags.length > 0) || loras.length > 0;
@@ -50,7 +50,6 @@ export function RecipeControls() {
         レシピ一覧
       </button>
       {saveOpen && <RecipeSaveModal onClose={() => setSaveOpen(false)} />}
-      {listOpen && <RecipeListModal onClose={() => setListOpen(false)} />}
     </div>
   );
 }

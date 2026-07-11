@@ -3,10 +3,10 @@ import { useState } from "react";
 import { slotSeedsOptions } from "../hooks/api/presets";
 import { useCatalogStore } from "../stores/catalogStore";
 import { useSlotStore } from "../stores/slotStore";
+import { useUiStore } from "../stores/uiStore";
 import type { AxisFilter } from "../types/catalog";
 import { EDITABLE_SLOTS, SLOT_LABELS } from "../types/slots";
 import type { SlotAxis } from "../types/slots";
-import { ExpressionDesigner } from "./ExpressionDesigner";
 import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
 import { StyleDesigner } from "./StyleDesigner";
@@ -33,7 +33,7 @@ export function SlotBoard() {
   const moveDown = useSlotStore((s) => s.moveDown);
   const browseAxis = useCatalogStore((s) => s.browseAxis);
   const seeds = useQuery(slotSeedsOptions());
-  const [designerOpen, setDesignerOpen] = useState(false);
+  const setDesignerOpen = useUiStore((s) => s.setExpressionDesignerOpen);
   const [styleDesignerOpen, setStyleDesignerOpen] = useState(false);
 
   // シードチップのトグル。rating は単一選択(general と explicit の同居は矛盾するため)
@@ -108,7 +108,6 @@ export function SlotBoard() {
         onMoveDown={moveDown}
       />
       <NegativeInput onAdd={(name) => addTag("negative", name)} />
-      {designerOpen && <ExpressionDesigner onClose={() => setDesignerOpen(false)} />}
       {styleDesignerOpen && <StyleDesigner onClose={() => setStyleDesignerOpen(false)} />}
     </div>
   );
