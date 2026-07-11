@@ -1117,6 +1117,32 @@ def test_starter構造検証は軸数とタグ数の範囲を強制する():
     assert build_catalog._validate_starter_seeds({"starters": [many_tags]})
 
 
+def test_starter構造検証は境界値の種を通す():
+    # 軸数 3(下限)+ タグ数 7(上限)+ expression 2(上限)
+    max_tags = _starter(slots={
+        "subject": ["1girl", "solo"],
+        "location": ["classroom", "street", "bathroom"],
+        "expression": ["looking away", "embarrassed"],
+    })
+    # 軸数 5(上限)
+    max_axes = _starter(slots={
+        "subject": ["1girl"],
+        "location": ["classroom"],
+        "time_weather": ["sunset"],
+        "expression": ["looking away"],
+        "framing": ["upper body"],
+    })
+    # タグ数 4(下限)
+    min_tags = _starter(slots={
+        "subject": ["1girl"],
+        "location": ["classroom"],
+        "time_weather": ["sunset"],
+        "expression": ["looking away"],
+    })
+    for s in (max_tags, max_axes, min_tags):
+        assert build_catalog._validate_starter_seeds({"starters": [s]}) == []
+
+
 def test_starter構造検証はexpressionを2タグまでに制限する():
     bad = _starter(slots={
         "subject": ["1girl"], "location": ["classroom"],
@@ -1189,3 +1215,14 @@ def test_seeds検証はstartersのsubjectを静的シードで検証する(db_wi
     # 正しい YAML はエラーなし(axis 未分類タグは存在チェックのみで通る)
     _write_seed(tmp_path / "starters", "presets.yaml", STARTER_OK_YAML)
     assert [e for e in build_catalog.validate_seeds(db_with_axis, tmp_path) if "starters" in e] == []
+
+
+def test_seeds検証はaxis未分類タグを存在チェックのみで通す(db_with_axis, tmp_path):
+    # long hair は catalog に存在するが axis 未分類 → 軸違いエラーを出さない
+    _write_seed(tmp_path / "slots", "subject.yaml", "tags:\n  - 1girl\n  - solo\n")
+    _write_seed(
+        tmp_path / "starters", "presets.yaml",
+        STARTER_OK_YAML.replace("location: [classroom]", "location: [long hair]"),
+    )
+    errors = [e for e in build_catalog.validate_seeds(db_with_axis, tmp_path) if "starters" in e]
+    assert errors == []
