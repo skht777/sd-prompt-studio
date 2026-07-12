@@ -506,7 +506,7 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 43);
+        assert_eq!(n, 44);
         // 読み取り専用: 書き込みは失敗する
         assert!(conn.execute("DELETE FROM tags", []).is_err());
     }

@@ -28,6 +28,7 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
     .expect("schema");
     seed_tags_and_aliases(&conn);
     seed_translations_and_groups(&conn);
+    seed_cooccurrence(&conn);
     TestCatalog { _dir: dir, path }
 }
 
@@ -81,7 +82,8 @@ fn seed_tags_and_aliases(conn: &Connection) {
           ('day', 0, 'time_weather', 400000),
           ('night', 0, 'time_weather', 71711),
           ('rain', 0, 'time_weather', 22602),
-          ('steam', 0, 'time_weather', 34069);
+          ('steam', 0, 'time_weather', 34069),
+          ('pleated skirt', 0, 'attire', 650000);
 
         INSERT INTO aliases(antecedent, consequent) VALUES
           ('seifuku', 'school uniform'),
@@ -139,6 +141,30 @@ pub(crate) fn build_test_catalog_v1() -> TestCatalog {
     conn.execute_batch("DROP TABLE tag_group_members; DROP TABLE tag_groups;")
         .expect("drop groups tables");
     cat
+}
+
+/// 共起フィクスチャ(M4a suggest 用。count / pmi は合成値)。ランキング 3 基準を検証できる形:
+/// - school uniform は 1girl と classroom の両方と共起(matched 2 の検証)
+/// - pleated skirt / serafuku は pmi 同値・count 差(2次 pmi・3次 count の検証)
+/// - school uniform → classroom の逆方向行(`axis_b` は `tag_b` 側の軸)
+/// - watercolor (medium) は axis `NULL`(`axis_map` 未分類)— other 軸候補の検証用。
+///   subject 語(1girl)は本番 `axis_map` で分類済みのため other の正例に使わない(codex レビュー)
+fn seed_cooccurrence(conn: &Connection) {
+    conn.execute_batch(
+        r"
+        INSERT INTO cooccurrence(tag_a, tag_b, count, pmi, axis_b) VALUES
+          ('1girl', 'school uniform', 500, 2.5, 'attire'),
+          ('classroom', 'school uniform', 300, 4.2, 'attire'),
+          ('classroom', 'serafuku', 400, 4.8, 'attire'),
+          ('1girl', 'serafuku', 400, 4.8, 'attire'),
+          ('1girl', 'pleated skirt', 700, 4.8, 'attire'),
+          ('1girl', 'smile', 800, 1.8, 'expression'),
+          ('classroom', 'sunset', 120, 3.1, 'time_weather'),
+          ('school uniform', 'classroom', 300, 4.2, 'location'),
+          ('school uniform', 'watercolor (medium)', 90, 2.2, NULL);
+        ",
+    )
+    .expect("fixture cooccurrence");
 }
 
 /// ルーター HTTP テスト用の AppState(プリセット・シードは実 seeds、aliases はテストカタログ由来)
