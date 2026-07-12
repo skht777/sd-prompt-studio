@@ -6,5 +6,6 @@ pub mod loras;
 pub mod presets;
 pub mod recipes;
 pub mod starters;
+pub mod suggest;
 pub mod support;
 pub mod tags;
