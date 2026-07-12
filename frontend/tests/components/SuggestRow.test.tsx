@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SuggestRow } from "../../src/components/SuggestRow";
 import type { SuggestHit } from "../../src/types/suggest";
@@ -10,7 +9,7 @@ const HITS: SuggestHit[] = [
     name: "school uniform",
     ja: "学校制服",
     ja_source: "manual",
-    post_count: 832265,
+    post_count: 832_265,
     pmi: 4.2,
     count: 800,
     matched: 2,
@@ -19,7 +18,7 @@ const HITS: SuggestHit[] = [
     name: "serafuku",
     ja: null,
     ja_source: null,
-    post_count: 300000,
+    post_count: 300_000,
     pmi: 3.9,
     count: 150,
     matched: 1,
@@ -28,12 +27,12 @@ const HITS: SuggestHit[] = [
     name: "pleated skirt",
     ja: null,
     ja_source: null,
-    post_count: 650000,
+    post_count: 650_000,
     pmi: 4.8,
     count: 700,
     matched: 1,
   },
-  { name: "apron", ja: null, ja_source: null, post_count: 200000, pmi: 2.0, count: 90, matched: 1 },
+  { name: "apron", ja: null, ja_source: null, post_count: 200_000, pmi: 2, count: 90, matched: 1 },
 ];
 
 function stubSuggestApi(hits: SuggestHit[] = HITS) {
@@ -108,8 +107,8 @@ describe("SuggestRow", () => {
         name: "smiling eyes",
         ja: null,
         ja_source: null,
-        post_count: 60000,
-        pmi: 3.0,
+        post_count: 60_000,
+        pmi: 3,
         count: 100,
         matched: 1,
       },
@@ -132,7 +131,7 @@ describe("SuggestRow", () => {
         name: "serafuku",
         ja: "セーラー服",
         ja_source: "machine",
-        post_count: 300000,
+        post_count: 300_000,
         pmi: 3.9,
         count: 150,
         matched: 1,

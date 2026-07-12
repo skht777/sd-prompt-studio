@@ -58,7 +58,7 @@ function stubApi() {
             name: "school uniform",
             ja: null,
             ja_source: null,
-            post_count: 832265,
+            post_count: 832_265,
             pmi: 4.2,
             count: 800,
             matched: 1,
@@ -67,7 +67,7 @@ function stubApi() {
             name: "serafuku",
             ja: null,
             ja_source: null,
-            post_count: 300000,
+            post_count: 300_000,
             pmi: 3.9,
             count: 150,
             matched: 1,
@@ -76,7 +76,7 @@ function stubApi() {
             name: "pleated skirt",
             ja: null,
             ja_source: null,
-            post_count: 650000,
+            post_count: 650_000,
             pmi: 4.8,
             count: 700,
             matched: 1,
@@ -85,8 +85,8 @@ function stubApi() {
             name: "apron",
             ja: null,
             ja_source: null,
-            post_count: 200000,
-            pmi: 2.0,
+            post_count: 200_000,
+            pmi: 2,
             count: 90,
             matched: 1,
           },
@@ -307,6 +307,8 @@ describe("SlotBoard", () => {
     renderBoard();
     const subject = within(await screen.findByTestId("slot-subject"));
     expect(subject.queryByRole("button", { name: /サジェストを展開/u })).toBeNull();
+    const rating = within(screen.getByTestId("slot-rating"));
+    expect(rating.queryByRole("button", { name: /サジェストを展開/u })).toBeNull();
     const attire = within(screen.getByTestId("slot-attire"));
     expect(attire.getByRole("button", { name: "服装 のサジェストを展開" })).toBeInTheDocument();
   });
