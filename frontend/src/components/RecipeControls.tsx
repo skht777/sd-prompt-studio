@@ -3,12 +3,7 @@ import { useState } from "react";
 import { createRecipe, updateRecipe } from "../hooks/api/recipes";
 import { recipeSnapshot, useSlotStore } from "../stores/slotStore";
 import { useUiStore } from "../stores/uiStore";
-import type { SlotAxis, SlotTag } from "../types/slots";
-
-// 空スロットを落としたレシピ保存用 slots(compose payload と同じ規則)
-function toRecipeSlots(slots: Record<SlotAxis, SlotTag[]>): Partial<Record<SlotAxis, SlotTag[]>> {
-  return Object.fromEntries(Object.entries(slots).filter(([, tags]) => tags.length > 0));
-}
+import { toRecipeSlots } from "../utils/slots";
 
 // ヘッダのレシピ操作(M2 設計 §8): レシピ名+未保存インジケータ+保存モーダル
 export function RecipeControls() {
