@@ -22,8 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::services::presets::{ModelPreset, QualityPosition};
 use crate::services::tag_text::{
-    canonical_name, chunk_counts, count_tag_sequence, escape_tag, format_weight, split_tags,
-    strip_weight_syntax,
+    canonical_name, chunk_counts, count_tag_sequence, render_tag, split_tags, strip_weight_syntax,
 };
 use crate::services::tokens;
 
@@ -277,15 +276,6 @@ fn compose_negative(board: &CanonicalBoard, ctx: &ComposeContext<'_>) -> (String
         chunks: chunk_counts(neg_total),
     };
     (negative, negative_tokens)
-}
-
-/// タグ1個をエスケープ+重み記法で描画する
-fn render_tag(name: &str, weight: Option<f64>) -> String {
-    let escaped = escape_tag(name);
-    match format_weight(weight) {
-        Some(w) => format!("({escaped}:{w})"),
-        None => escaped,
-    }
 }
 
 /// `LoRA` 参照列を A1111 記法へ直列化する(`<lora:name:model:clip>` を空白連結)。

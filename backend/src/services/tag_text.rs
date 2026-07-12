@@ -97,6 +97,16 @@ pub fn escape_tag(name: &str) -> String {
     out
 }
 
+/// タグ1個をエスケープ+重み記法で描画する(compose / export が共有)
+#[must_use]
+pub fn render_tag(name: &str, weight: Option<f64>) -> String {
+    let escaped = escape_tag(name);
+    match format_weight(weight) {
+        Some(w) => format!("({escaped}:{w})"),
+        None => escaped,
+    }
+}
+
 /// A1111 の重み記法を剥がして CLIP に渡る実体テキストへ変換する(`negative_preset` の計数用)
 /// - 未エスケープの ( ) [ ] を除去し、閉じ括弧直前の :数値 を落とす。
 ///   A1111 自身が未エスケープ括弧を強調構文として解釈する(リテラル括弧は \( 必須)ため、
@@ -162,6 +172,17 @@ pub fn chunk_counts(total: usize) -> Vec<usize> {
 #[allow(non_snake_case)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn render_tagは重みとエスケープを合成して描画する() {
+        assert_eq!(render_tag("smile", Some(0.8)), "(smile:0.8)");
+        assert_eq!(render_tag("smile", Some(1.0)), "smile");
+        assert_eq!(render_tag("smile", None), "smile");
+        assert_eq!(
+            render_tag("hatsune miku (vocaloid)", Some(1.2)),
+            "(hatsune miku \\(vocaloid\\):1.2)"
+        );
+    }
 
     #[test]
     fn 重みストリッパーは括弧と重みを剥がしエスケープとコロン語を保存する() {
