@@ -19,7 +19,7 @@ function stubObjectUrl() {
 }
 
 describe("download utils", () => {
-  let clickSpy: ReturnType<typeof vi.spyOn>;
+  let clickSpy: ReturnType<typeof vi.spyOn> | undefined = undefined;
 
   beforeEach(() => {
     clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});

@@ -12,7 +12,7 @@ export function downloadFile(filename: string, content: string): void {
   const a = document.createElement("a");
   a.href = url;
   a.download = flattenFilename(filename);
-  document.body.appendChild(a);
+  document.body.append(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
@@ -22,6 +22,8 @@ export function downloadFile(filename: string, content: string): void {
 export async function downloadAll(files: Record<string, string>, intervalMs = 150): Promise<void> {
   for (const [filename, content] of Object.entries(files)) {
     downloadFile(filename, content);
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    await new Promise((resolve) => {
+      setTimeout(resolve, intervalMs);
+    });
   }
 }

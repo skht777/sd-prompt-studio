@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ExportFormat, ExportResult } from "../../hooks/api/export";
-import { type CopyState, copyLabel, copyText } from "../../utils/clipboard";
+import type { CopyState } from "../../utils/clipboard";
+import { copyLabel, copyText } from "../../utils/clipboard";
 import { downloadAll, downloadFile } from "../../utils/download";
 
 interface ExportModalProps {

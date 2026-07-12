@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 // M4b DoD: エクスポート 3 形式の内容検証(API 直叩き)+ text の UI 実ダウンロード
 // (request.post / waitForEvent("download") とも e2e 初出のパターン — m4-design §6)
 
-const MODEL = "illustrious-xl-v01"; // seeds ファイル名昇順の先頭 = UI 既定モデル
+// seeds ファイル名昇順の先頭 = UI 既定モデル
+const MODEL = "illustrious-xl-v01";
 const BOARD = {
   model: MODEL,
   slots: {
@@ -23,7 +24,8 @@ test("text形式が直列化とネガと推奨パラメータとLoRA行を返す
   };
   const content = files["prompt.txt"];
   expect(content).toContain("(school uniform:0.8)");
-  expect(content).toContain("masterpiece"); // プリセット品質タグ
+  // プリセット品質タグ
+  expect(content).toContain("masterpiece");
   expect(content).toContain("Negative prompt:");
   expect(content).toContain("# CFG ");
   expect(content).toContain("<lora:TestLoRA:0.7:0.4>");
@@ -40,7 +42,8 @@ test("wildcard形式がテンプレと軸別ファイルを返しネガを含ま
   const template = files["prompt-template.txt"];
   expect(template).toContain("__sdps/subject__");
   expect(template).toContain("__sdps/attire__");
-  expect(template).toContain("masterpiece"); // 品質タグ埋め込み(tail)
+  // 品質タグ埋め込み(tail)
+  expect(template).toContain("masterpiece");
   expect(files["sdps/attire.txt"]).toContain("(school uniform:0.8)");
   expect(template).not.toContain("Negative");
   // 配置手順の notes
