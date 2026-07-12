@@ -8,6 +8,7 @@ describe("catalogStore", () => {
       axis: null,
       expandedGroups: [],
       scrollTarget: null,
+      searchFocusRequested: false,
     });
   });
 
@@ -40,5 +41,12 @@ describe("catalogStore", () => {
     useCatalogStore.getState().browseAxis("appearance");
     expect(useCatalogStore.getState().query).toBe("");
     expect(useCatalogStore.getState().axis).toBe("appearance");
+  });
+
+  it("検索フォーカスを予約して消費できる", () => {
+    useCatalogStore.getState().requestSearchFocus();
+    expect(useCatalogStore.getState().searchFocusRequested).toBe(true);
+    useCatalogStore.getState().clearSearchFocus();
+    expect(useCatalogStore.getState().searchFocusRequested).toBe(false);
   });
 });

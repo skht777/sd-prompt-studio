@@ -47,6 +47,10 @@ function stubApi() {
           groups: [],
         });
       }
+      // StarterPanel(SlotBoard 常設)向け: このテストでは種の表示自体は検証対象外
+      if (url.includes("/api/starters")) {
+        return json([]);
+      }
       return json({});
     }),
   );

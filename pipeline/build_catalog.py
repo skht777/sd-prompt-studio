@@ -311,6 +311,89 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
         for replacement in replacements.values():
             if normalize_tag_name(replacement) not in known:
                 errors.append(f"rules/negative-form.yaml: 存在しないタグ: {replacement}")
+    # starters/presets.yaml は軸名キー配下のため明示的に突合する(starters spec §8)。
+    # - 構造検証(軸数・タグ数・cluster 窓)は _validate_starter_seeds
+    # - subject は静的シード slots/subject.yaml の許可リストで検証(1girl 等は catalog 上 appearance 分類のため)
+    # - 他 5 軸は catalog の axis と突合。axis 未分類(NULL)は存在チェックのみ
+    starters_yaml = seeds_dir / "starters" / "presets.yaml"
+    if starters_yaml.exists():
+        data = yaml.safe_load(starters_yaml.read_text(encoding="utf-8"))
+        errors += _validate_starter_seeds(data)
+        axis_of = {r[0]: r[1] for r in conn.execute("SELECT name, axis FROM tags")}
+        alias_map = {r[0]: r[1] for r in conn.execute("SELECT antecedent, consequent FROM aliases")}
+        subject_seed = seeds_dir / "slots" / "subject.yaml"
+        subject_allow = set()
+        if subject_seed.exists():
+            subject_data = yaml.safe_load(subject_seed.read_text(encoding="utf-8"))
+            subject_allow = {normalize_tag_name(t) for t in subject_data.get("tags", [])}
+        for starter in (data or {}).get("starters") or []:
+            sid = starter.get("id", "?")
+            for axis, tags in (starter.get("slots") or {}).items():
+                for tag in tags if isinstance(tags, list) else []:
+                    name = normalize_tag_name(tag)
+                    name = alias_map.get(name, name)
+                    if name not in known:
+                        errors.append(f"starters/presets.yaml: 存在しないタグ: {tag}")
+                        continue
+                    if axis == "subject":
+                        if name not in subject_allow:
+                            errors.append(
+                                f"starters/presets.yaml: {sid} の subject に許可外タグ: {tag}"
+                            )
+                    else:
+                        actual = axis_of.get(name)
+                        if actual is not None and actual != axis:
+                            errors.append(
+                                f"starters/presets.yaml: {sid} の {tag} は軸違い({axis} 指定 / catalog は {actual})"
+                            )
+    return errors
+
+
+# シーンの種が触ってよい 6 軸(starters spec §1 の不変条件)
+STARTER_AXES = ("subject", "expression", "activity", "framing", "location", "time_weather")
+
+
+def _validate_starter_seeds(data) -> list[str]:
+    """starters seeds の構造検証(DB 非依存の純関数)。
+    - starters が空でないリストであること・id 重複なし
+    - slots のキーは STARTER_AXES のみ / 軸数 3〜5 / 合計タグ数 4〜7 / expression は 1〜2 タグ
+    - 定義順 3 件ずつの窓に同一 cluster が現れない(表示 3 枚組の多様性保証)
+    """
+    prefix = "starters/presets.yaml"
+    starters = (data or {}).get("starters")
+    if not isinstance(starters, list) or not starters:
+        return [f"{prefix}: starters が空です"]
+    errors: list[str] = []
+    seen_ids: set[str] = set()
+    for s in starters:
+        sid = s.get("id") or "(id なし)"
+        if sid in seen_ids:
+            errors.append(f"{prefix}: id が重複: {sid}")
+        seen_ids.add(sid)
+        for key in ("id", "label", "icon", "cluster"):
+            if not s.get(key):
+                errors.append(f"{prefix}: {sid} に {key} がありません")
+        slots = s.get("slots") or {}
+        bad_axes = [a for a in slots if a not in STARTER_AXES]
+        if bad_axes:
+            errors.append(f"{prefix}: {sid} に許可外の軸: {', '.join(bad_axes)}")
+        n_axes = len(slots)
+        if not 3 <= n_axes <= 5:
+            errors.append(f"{prefix}: {sid} の軸数が範囲外(3〜5): {n_axes}")
+        n_tags = sum(len(v) for v in slots.values() if isinstance(v, list))
+        if not 4 <= n_tags <= 7:
+            errors.append(f"{prefix}: {sid} のタグ数が範囲外(4〜7): {n_tags}")
+        if any(not isinstance(v, list) for v in slots.values()):
+            errors.append(f"{prefix}: {sid} の slots 値はタグのリストであること")
+        if "expression" in slots:
+            expr = slots["expression"] if isinstance(slots["expression"], list) else []
+            if not 1 <= len(expr) <= 2:
+                errors.append(f"{prefix}: {sid} の expression が範囲外(1〜2): {len(expr)}")
+    # 表示 3 枚組(定義順 3 件ずつの窓)がクラスタ横断になること
+    for w in range(0, len(starters), 3):
+        clusters = [s.get("cluster") for s in starters[w : w + 3]]
+        if len(set(clusters)) != len(clusters):
+            errors.append(f"{prefix}: 窓 {w // 3 + 1} に同一 cluster が重複: {clusters}")
     return errors
 
 

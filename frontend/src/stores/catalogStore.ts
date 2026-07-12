@@ -6,6 +6,8 @@ interface CatalogState {
   axis: AxisFilter | null;
   expandedGroups: string[];
   scrollTarget: string | null;
+  // 検索入力へのフォーカス予約(StarterPanel の「キャラから」が使う)
+  searchFocusRequested: boolean;
   setQuery: (query: string) => void;
   setAxis: (axis: AxisFilter | null) => void;
   toggleGroup: (slug: string) => void;
@@ -13,6 +15,8 @@ interface CatalogState {
   openGroup: (slug: string, axis: AxisFilter | null) => void;
   browseAxis: (axis: AxisFilter) => void;
   clearScrollTarget: () => void;
+  requestSearchFocus: () => void;
+  clearSearchFocus: () => void;
 }
 
 // カタログペインの UI 状態。モードは query が空かどうかから導出する(専用フラグを持たない)
@@ -21,6 +25,7 @@ export const useCatalogStore = create<CatalogState>((set) => ({
   axis: null,
   expandedGroups: [],
   scrollTarget: null,
+  searchFocusRequested: false,
   setQuery: (query) => set({ query }),
   setAxis: (axis) => set({ axis }),
   toggleGroup: (slug) =>
@@ -44,4 +49,6 @@ export const useCatalogStore = create<CatalogState>((set) => ({
   // スロットヘッダの「探す」: その軸のブラウズモードを開く
   browseAxis: (axis) => set({ query: "", axis }),
   clearScrollTarget: () => set({ scrollTarget: null }),
+  requestSearchFocus: () => set({ searchFocusRequested: true }),
+  clearSearchFocus: () => set({ searchFocusRequested: false }),
 }));

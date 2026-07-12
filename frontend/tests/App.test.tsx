@@ -51,6 +51,10 @@ function stubApi() {
       if (url.includes("/api/groups")) {
         return jsonResponse([]);
       }
+      // StarterPanel(SlotBoard 常設)向け: この統合テストでは種の表示自体は検証対象外
+      if (url.includes("/api/starters")) {
+        return jsonResponse([]);
+      }
       return jsonResponse({ status: "ok", version: "0.1.0" });
     }),
   );

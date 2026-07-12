@@ -179,4 +179,45 @@ describe("slotStore", () => {
     const s2 = useSlotStore.getState();
     expect(recipeSnapshot(s2.modelId, s2.slots, s2.loras)).not.toBe(s2.savedSnapshot);
   });
+
+  describe("applyStarter", () => {
+    it("空いている軸のみ埋めて追加分を返す", () => {
+      // character はユーザーが先に置いている(キャラ断片との合成)
+      useSlotStore.getState().addTag("subject", "2girls");
+      const added = useSlotStore.getState().applyStarter({
+        subject: ["1girl", "solo"],
+        location: ["classroom"],
+        time_weather: ["sunset"],
+      });
+      const s = useSlotStore.getState();
+      // subject は既にタグがあるためスキップされる
+      expect(s.slots.subject).toEqual([{ name: "2girls" }]);
+      expect(s.slots.location).toEqual([{ name: "classroom" }]);
+      expect(s.slots.time_weather).toEqual([{ name: "sunset" }]);
+      expect(added).toEqual([
+        { axis: "location", name: "classroom" },
+        { axis: "time_weather", name: "sunset" },
+      ]);
+    });
+
+    it("追加分をremoveTagで逆再生すると適用前に戻る", () => {
+      const added = useSlotStore.getState().applyStarter({
+        subject: ["1girl", "solo"],
+        location: ["classroom"],
+      });
+      for (const { axis, name } of added) {
+        useSlotStore.getState().removeTag(axis, name);
+      }
+      const s = useSlotStore.getState();
+      expect(s.slots.subject).toEqual([]);
+      expect(s.slots.location).toEqual([]);
+    });
+
+    it("全軸が埋まっていれば何も追加せず空配列を返す", () => {
+      useSlotStore.getState().addTag("location", "beach");
+      const added = useSlotStore.getState().applyStarter({ location: ["classroom"] });
+      expect(added).toEqual([]);
+      expect(useSlotStore.getState().slots.location).toEqual([{ name: "beach" }]);
+    });
+  });
 });

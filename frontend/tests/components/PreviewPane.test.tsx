@@ -141,10 +141,12 @@ describe("PreviewPane", () => {
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("/api/compose"))).toHaveLength(
       0,
     );
-    expect(screen.getByTestId("prompt-preview")).toHaveTextContent(
-      "タグを追加するとここに直列化結果が表示されます",
-    );
-    expect(screen.getByRole("button", { name: "コピー" })).toBeDisabled();
+    expect(
+      screen.getByText("種やタグを選ぶと、ここでトークン数とモデル向け文法を自動確認します"),
+    ).toBeInTheDocument();
+    // 空ボードでは採点 UI(0/75 バー・コピーボタン等)自体を出さない
+    expect(screen.queryByTestId("prompt-preview")).toBeNull();
+    expect(screen.queryByRole("button", { name: "コピー" })).toBeNull();
   });
 
   it("コピーでクリップボードに直列化文字列を書き込む", async () => {
@@ -179,9 +181,9 @@ describe("PreviewPane", () => {
     });
 
     expect(
-      await screen.findByText("タグを追加するとここに直列化結果が表示されます"),
+      await screen.findByText("種やタグを選ぶと、ここでトークン数とモデル向け文法を自動確認します"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "コピー" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "コピー" })).toBeNull();
   });
 
   it("クリップボード書き込み失敗時にフィードバックを出す", async () => {

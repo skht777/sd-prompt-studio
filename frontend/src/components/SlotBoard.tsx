@@ -3,12 +3,14 @@ import { useState } from "react";
 import { slotSeedsOptions } from "../hooks/api/presets";
 import { useCatalogStore } from "../stores/catalogStore";
 import { useSlotStore } from "../stores/slotStore";
+import { useUiStore } from "../stores/uiStore";
 import type { AxisFilter } from "../types/catalog";
 import { EDITABLE_SLOTS, SLOT_LABELS } from "../types/slots";
 import type { SlotAxis } from "../types/slots";
-import { ExpressionDesigner } from "./ExpressionDesigner";
 import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
+import { StarterPanel } from "./starter/StarterPanel";
+import { deriveStarterMode } from "./starter/starterMode";
 import { StyleDesigner } from "./StyleDesigner";
 
 // スロット軸 → カタログのブラウズ軸(グループを持つコンテンツ軸のみ。
@@ -33,8 +35,11 @@ export function SlotBoard() {
   const moveDown = useSlotStore((s) => s.moveDown);
   const browseAxis = useCatalogStore((s) => s.browseAxis);
   const seeds = useQuery(slotSeedsOptions());
-  const [designerOpen, setDesignerOpen] = useState(false);
+  const setDesignerOpen = useUiStore((s) => s.setExpressionDesignerOpen);
   const [styleDesignerOpen, setStyleDesignerOpen] = useState(false);
+  const starterCollapsed = useUiStore((s) => s.starterCollapsed);
+  const starterExpanded = useUiStore((s) => s.starterExpanded);
+  const starterMode = deriveStarterMode(slots, starterCollapsed, starterExpanded);
 
   // シードチップのトグル。rating は単一選択(general と explicit の同居は矛盾するため)
   const toggleSeed = (axis: SlotAxis, name: string) => {
@@ -59,56 +64,58 @@ export function SlotBoard() {
 
   return (
     <div className="min-h-0 overflow-y-auto">
-      {EDITABLE_SLOTS.map((axis) => (
+      <StarterPanel />
+      <div className={starterMode === "panel" ? "opacity-40" : undefined}>
+        {EDITABLE_SLOTS.map((axis) => (
+          <SlotSection
+            key={axis}
+            axis={axis}
+            tags={slots[axis]}
+            onRemove={removeTag}
+            onMoveUp={moveUp}
+            onMoveDown={moveDown}
+            suggestions={suggestionsFor(axis)}
+            onSuggestion={toggleSeed}
+            headerAction={
+              axis === "expression" ? (
+                <button
+                  type="button"
+                  onClick={() => setDesignerOpen(true)}
+                  className="cursor-pointer text-xs text-accent hover:underline"
+                >
+                  🎭 表情デザイナー
+                </button>
+              ) : axis === "style" ? (
+                <button
+                  type="button"
+                  onClick={() => setStyleDesignerOpen(true)}
+                  className="cursor-pointer text-xs text-accent hover:underline"
+                >
+                  🎨 画風デザイナー
+                </button>
+              ) : BROWSABLE_AXES[axis] === undefined ? undefined : (
+                <button
+                  type="button"
+                  aria-label={`${SLOT_LABELS[axis]} をブラウズ`}
+                  onClick={() => browseAxis(BROWSABLE_AXES[axis] as AxisFilter)}
+                  className="cursor-pointer text-xs text-accent hover:underline"
+                >
+                  🧭 探す
+                </button>
+              )
+            }
+          />
+        ))}
+        <QualitySection />
         <SlotSection
-          key={axis}
-          axis={axis}
-          tags={slots[axis]}
+          axis="negative"
+          tags={slots.negative}
           onRemove={removeTag}
           onMoveUp={moveUp}
           onMoveDown={moveDown}
-          suggestions={suggestionsFor(axis)}
-          onSuggestion={toggleSeed}
-          headerAction={
-            axis === "expression" ? (
-              <button
-                type="button"
-                onClick={() => setDesignerOpen(true)}
-                className="cursor-pointer text-xs text-accent hover:underline"
-              >
-                🎭 表情デザイナー
-              </button>
-            ) : axis === "style" ? (
-              <button
-                type="button"
-                onClick={() => setStyleDesignerOpen(true)}
-                className="cursor-pointer text-xs text-accent hover:underline"
-              >
-                🎨 画風デザイナー
-              </button>
-            ) : BROWSABLE_AXES[axis] === undefined ? undefined : (
-              <button
-                type="button"
-                aria-label={`${SLOT_LABELS[axis]} をブラウズ`}
-                onClick={() => browseAxis(BROWSABLE_AXES[axis] as AxisFilter)}
-                className="cursor-pointer text-xs text-accent hover:underline"
-              >
-                🧭 探す
-              </button>
-            )
-          }
         />
-      ))}
-      <QualitySection />
-      <SlotSection
-        axis="negative"
-        tags={slots.negative}
-        onRemove={removeTag}
-        onMoveUp={moveUp}
-        onMoveDown={moveDown}
-      />
-      <NegativeInput onAdd={(name) => addTag("negative", name)} />
-      {designerOpen && <ExpressionDesigner onClose={() => setDesignerOpen(false)} />}
+        <NegativeInput onAdd={(name) => addTag("negative", name)} />
+      </div>
       {styleDesignerOpen && <StyleDesigner onClose={() => setStyleDesignerOpen(false)} />}
     </div>
   );

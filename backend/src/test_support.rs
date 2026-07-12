@@ -2,6 +2,9 @@
 //!
 //! スキーマは `pipeline/catalog_schema.sql`(凍結版)をそのまま適用し、
 //! pipeline の fixtures と同等の内容(かな展開込み)を投入する。
+//! starters(`seeds/starters/presets.yaml`)の全 35 タグも含む — `post_count` は
+//! `pipeline/fixtures/danbooru.csv` と同期し、ユニットテスト側の語彙整合を保つ
+//! (`backend/tests/starter_quality.rs` の品質ゲートとは独立: そちらは空 vocabulary)。
 
 use std::path::PathBuf;
 
@@ -23,6 +26,13 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
         "/../pipeline/catalog_schema.sql"
     )))
     .expect("schema");
+    seed_tags_and_aliases(&conn);
+    seed_translations_and_groups(&conn);
+    TestCatalog { _dir: dir, path }
+}
+
+/// タグ本体 + エイリアスのフィクスチャ行を投入する(`too_many_lines` 分割: `build_test_catalog` から抽出)
+fn seed_tags_and_aliases(conn: &Connection) {
     conn.execute_batch(
         r"
         INSERT INTO tags(name, category, axis, post_count) VALUES
@@ -35,16 +45,64 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
           ('hatsune miku', 4, NULL, 110000),
           ('watercolor (medium)', 0, NULL, 60000),
           ('^_^', 0, 'expression', 71068),
-          ('long hair', 0, 'appearance', 3000000);
+          ('long hair', 0, 'appearance', 3000000),
+          ('sunset', 0, 'time_weather', 180000),
+          -- 種の品質ゲート(starter_quality.rs)向けの語彙整合: starters/presets.yaml の
+          -- 全 35 タグから既存(1girl/classroom/sunset)を除いた 32 タグ。
+          -- post_count は pipeline/fixtures/danbooru.csv と同期
+          ('solo', 0, 'subject', 3426446),
+          ('embarrassed', 0, 'expression', 63012),
+          ('light smile', 0, 'expression', 139000),
+          ('looking away', 0, 'expression', 59190),
+          ('seductive smile', 0, 'expression', 5968),
+          ('fighting stance', 0, 'activity', 15978),
+          ('looking at viewer', 0, 'activity', 2017032),
+          ('lying', 0, 'activity', 303118),
+          ('sitting', 0, 'activity', 612015),
+          ('standing', 0, 'activity', 500000),
+          ('walking', 0, 'activity', 22523),
+          ('from above', 0, 'framing', 62263),
+          ('from side', 0, 'framing', 118032),
+          ('full body', 0, 'framing', 300000),
+          ('looking back', 0, 'framing', 203075),
+          ('portrait', 0, 'framing', 100000),
+          ('upper body', 0, 'framing', 900000),
+          ('wide shot', 0, 'framing', 7050),
+          ('bathroom', 0, 'location', 7442),
+          ('beach', 0, 'location', 50000),
+          ('bedroom', 0, 'location', 8071),
+          ('lamp', 0, 'location', 10942),
+          ('lantern', 0, 'location', 17491),
+          ('on bed', 0, 'location', 62508),
+          ('outdoors', 0, 'location', 150000),
+          ('ruins', 0, 'location', 7761),
+          ('street', 0, 'location', 5337),
+          ('blue sky', 0, 'time_weather', 80000),
+          ('day', 0, 'time_weather', 400000),
+          ('night', 0, 'time_weather', 71711),
+          ('rain', 0, 'time_weather', 22602),
+          ('steam', 0, 'time_weather', 34069);
 
         INSERT INTO aliases(antecedent, consequent) VALUES
           ('seifuku', 'school uniform'),
           ('miku hatsune', 'hatsune miku');
+        ",
+    )
+    .expect("fixture tags/aliases");
+}
 
+/// 翻訳 + 検索インデックス + タググループのフィクスチャ行を投入する(`too_many_lines` 分割)
+fn seed_translations_and_groups(conn: &Connection) {
+    conn.execute_batch(
+        r"
+        -- classroom/sunset は starters(quiet-afterschool)の翻訳付与を陽性検証するための訳
+        -- (manual/machine の両出典を用意し、種タグの先取りは sunset 1 件に留める)
         INSERT INTO translations(tag, ja, ja_norm, source) VALUES
           ('school uniform', '学校制服', '学校制服', 'manual'),
           ('smile', '笑顔', '笑顔', 'manual'),
-          ('serafuku', 'セーラー服', 'せーらー服', 'machine');
+          ('serafuku', 'セーラー服', 'せーらー服', 'machine'),
+          ('classroom', '教室', '教室', 'manual'),
+          ('sunset', '夕焼け', '夕焼け', 'machine');
 
         -- rowid = tags.rowid 契約(M1a 凍結)。aliases 列はエイリアス + かな展開
         INSERT INTO search_index(rowid, name, ja_norm, aliases)
@@ -71,8 +129,7 @@ pub(crate) fn build_test_catalog() -> TestCatalog {
           ('hair--length', 'long hair', 1, 'danbooru_wiki', 1.0);
         ",
     )
-    .expect("fixture rows");
-    TestCatalog { _dir: dir, path }
+    .expect("fixture translations/groups");
 }
 
 /// スキーマ v1 相当(`tag_groups` 2表なし)のカタログ。縮退テスト用
@@ -106,6 +163,10 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
         styles: Arc::new(
             crate::services::styles::StyleSeeds::load(&seeds.join("styles"))
                 .expect("test style seeds"),
+        ),
+        starters: Arc::new(
+            crate::services::starters::StarterSeeds::load(&seeds.join("starters"))
+                .expect("test starter seeds"),
         ),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),

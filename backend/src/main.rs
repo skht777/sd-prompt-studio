@@ -63,6 +63,10 @@ async fn main() -> anyhow::Result<()> {
     let styles =
         sd_prompt_studio_backend::services::styles::StyleSeeds::load(&cli.seeds.join("styles"))
             .map_err(|e| anyhow::anyhow!("画風辞書のロードに失敗: {e}"))?;
+    let starters = sd_prompt_studio_backend::services::starters::StarterSeeds::load(
+        &cli.seeds.join("starters"),
+    )
+    .map_err(|e| anyhow::anyhow!("シーンの種のロードに失敗: {e}"))?;
     tracing::info!("プリセット {} 件をロード", presets.all().len());
 
     // user.sqlite はユーザーデータの置き場のため必ず作成する(失敗は起動エラー)
@@ -99,6 +103,7 @@ async fn main() -> anyhow::Result<()> {
         slot_seeds: Arc::new(slot_seeds),
         expressions: Arc::new(expressions),
         styles: Arc::new(styles),
+        starters: Arc::new(starters),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(rules),

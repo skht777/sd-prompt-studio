@@ -4,3 +4,35 @@ blush,expression
 school uniform,attire
 serafuku,attire
 classroom,location
+looking away,expression
+embarrassed,expression
+light smile,expression
+seductive smile,expression
+upper body,framing
+from side,framing
+from above,framing
+portrait,framing
+looking at viewer,activity
+looking back,framing
+full body,framing
+wide shot,framing
+street,location
+bathroom,location
+outdoors,location
+lantern,location
+on bed,location
+lamp,location
+bedroom,location
+beach,location
+ruins,location
+sunset,time_weather
+rain,time_weather
+steam,time_weather
+night,time_weather
+blue sky,time_weather
+day,time_weather
+walking,activity
+lying,activity
+sitting,activity
+standing,activity
+fighting stance,activity

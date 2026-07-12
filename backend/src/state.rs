@@ -7,6 +7,7 @@ use crate::services::catalog::{Catalog, TagVocabulary};
 use crate::services::expressions::ExpressionSeeds;
 use crate::services::presets::{PresetRegistry, SlotSeeds};
 use crate::services::rules::RuleSet;
+use crate::services::starters::StarterSeeds;
 use crate::services::styles::StyleSeeds;
 use crate::services::user_db::UserDb;
 
@@ -20,6 +21,8 @@ pub struct AppState {
     pub expressions: Arc<ExpressionSeeds>,
     /// 画風の静的シード(seeds/styles/*.yaml。画風デザイナー用の配信 API + unknown-tag 免除が参照する)
     pub styles: Arc<StyleSeeds>,
+    /// シーンの種(seeds/starters/presets.yaml。ビルダー着手前のカード配信 API が参照する)
+    pub starters: Arc<StarterSeeds>,
     /// aliases 全対(antecedent → consequent)。catalog 不在時は空マップで縮退
     pub aliases: Arc<HashMap<String, String>>,
     /// catalog の全タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退

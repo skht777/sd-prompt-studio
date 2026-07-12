@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { tagSearchOptions } from "../hooks/api/tags";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useCatalogStore } from "../stores/catalogStore";
@@ -26,11 +26,23 @@ export function TagCatalog({ onSelect }: TagCatalogProps) {
   // debouncedQuery ではなく query で判定することで、openGroup/browseAxis の同期的な
   // query="" が即座にブラウズへ切り替わる(フェッチ自体は debouncedQuery で従来どおり抑制する)
   const isBrowse = query.trim() === "";
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusRequested = useCatalogStore((s) => s.searchFocusRequested);
+  const clearSearchFocus = useCatalogStore((s) => s.clearSearchFocus);
+
+  // StarterPanel の補助導線「キャラから」の予約を消費する(GroupBrowser の scrollTarget と同型)
+  useEffect(() => {
+    if (focusRequested) {
+      searchRef.current?.focus();
+      clearSearchFocus();
+    }
+  }, [focusRequested, clearSearchFocus]);
 
   return (
     <aside className="flex h-full flex-col border-r border-line bg-s1">
       <div className="p-3">
         <input
+          ref={searchRef}
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
