@@ -1262,3 +1262,11 @@ def test_共起fixtureにcatalog非実在タグがあればエラー(db_with_tag
 
     with pytest.raises(ValueError, match="非実在タグ"):
         build_catalog.import_cooccurrence_fixtures(db_with_tags, bad)
+
+
+def test_共起fixtureの列数過多もエラーにする(db_with_tags, tmp_path):
+    bad = tmp_path / "cooc.csv"
+    bad.write_text("smile,blush,10,1.0,extra\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="列数が不正"):
+        build_catalog.import_cooccurrence_fixtures(db_with_tags, bad)

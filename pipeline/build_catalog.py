@@ -236,7 +236,7 @@ def import_cooccurrence_fixtures(conn: sqlite3.Connection, csv_path: Path) -> in
     rows: list[tuple[str, str, int, float, str | None]] = []
     with csv_path.open(encoding="utf-8", newline="") as f:
         for row in csv.reader(f):
-            if len(row) < 4:
+            if len(row) != 4:
                 raise ValueError(f"cooccurrence fixture の列数が不正です: {row}")
             a, b = row[0].strip(), row[1].strip()
             count, pmi = int(row[2]), float(row[3])
