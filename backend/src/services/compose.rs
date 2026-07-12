@@ -22,8 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::services::presets::{ModelPreset, QualityPosition};
 use crate::services::tag_text::{
-    canonical_name, chunk_counts, count_tag_sequence, escape_tag, format_weight, split_tags,
-    strip_weight_syntax,
+    canonical_name, chunk_counts, count_tag_sequence, render_tag, split_tags, strip_weight_syntax,
 };
 use crate::services::tokens;
 
@@ -96,20 +95,26 @@ pub struct CanonicalBoard {
     pub quality: Vec<String>,
 }
 
+/// 直列化のコンテンツ軸順(`slot_order` の quality 除く + other 末尾)。
+/// canonicalize と export(wildcard テンプレ)が共有する唯一の軸順定義
+#[must_use]
+pub fn content_axis_order(preset: &ModelPreset) -> Vec<&str> {
+    preset
+        .slot_order
+        .iter()
+        .map(String::as_str)
+        .filter(|s| *s != "quality")
+        .chain(std::iter::once("other"))
+        .collect()
+}
+
 /// スロット構造を正準化する: エイリアス正準化 → スロット横断の重複除去(先勝ち)→
 /// プリセット品質タグと重複するユーザータグの除外。除外タグも included=false で保持する
 pub fn canonicalize<S: BuildHasher>(
     slots: &HashMap<String, Vec<SlotTagIn>, S>,
     ctx: &ComposeContext<'_>,
 ) -> Result<CanonicalBoard, ComposeError> {
-    let positive_order: Vec<&str> = ctx
-        .preset
-        .slot_order
-        .iter()
-        .map(String::as_str)
-        .filter(|s| *s != "quality")
-        .chain(std::iter::once("other"))
-        .collect();
+    let positive_order: Vec<&str> = content_axis_order(ctx.preset);
 
     // 受理するキー = 直列化対象 + negative(quality はプリセット専任のため未知扱い)
     let mut unknown: Vec<&String> = slots
@@ -277,15 +282,6 @@ fn compose_negative(board: &CanonicalBoard, ctx: &ComposeContext<'_>) -> (String
         chunks: chunk_counts(neg_total),
     };
     (negative, negative_tokens)
-}
-
-/// タグ1個をエスケープ+重み記法で描画する
-fn render_tag(name: &str, weight: Option<f64>) -> String {
-    let escaped = escape_tag(name);
-    match format_weight(weight) {
-        Some(w) => format!("({escaped}:{w})"),
-        None => escaped,
-    }
 }
 
 /// `LoRA` 参照列を A1111 記法へ直列化する(`<lora:name:model:clip>` を空白連結)。

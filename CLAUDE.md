@@ -22,8 +22,14 @@ pipeline 第2段 — stats DB からの共起事前計算(count/PMI・axis_b 別
 上流アクセスの read-only 統一)+ mini fixture 経路。GET /api/suggest(一致数→PMI→count、
 SUGGEST_AXES 9 軸、エイリアス正準化、縮退)。スロット直下のサジェスト行(点線チップ+PMI/連動ラベル・
 ✨で 10 件展開・300ms debounce 一元化)。spec: `docs/superpowers/specs/2026-07-08-m4-design.md`
-§1〜§4(2026-07-13 見直し確定版))。
-次は M4b(エクスポート 3 形式(text/wildcard/json)+ e2e 主要フロー網羅 — 同 spec §5〜§7)。
+§1〜§4(2026-07-13 見直し確定版))、**M4b 完了**(エクスポート 3 形式: POST /api/export が
+text(A1111 風 — ネガ行+推奨パラメータ # 注記+LoRA行)/wildcard(prompt-template.txt+軸別 sdps/*.txt、
+ネガ非収録)/json(recipe.json、schema `sd-prompt-studio/recipe@1`)を返却。フロントは
+ExportModal(結果プレビュー+保存+text コピー)+ utils/download.ts、PreviewPane にエクスポート
+導線。e2e 新規2本(export-flow / recipe-export)で「レシピ保存→開く→エクスポート」まで主要フロー
+全区間を網羅。spec: `docs/superpowers/specs/2026-07-08-m4-design.md` §5〜§7)。
+**M1〜M4 完走**。次のマイルストーンは未定(`docs/superpowers/specs/2026-07-07-roadmap-design.md`
+のロードマップ更新から着手)。
 まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)

@@ -1,0 +1,21 @@
+---
+source: tests/export_snapshots.rs
+expression: out
+---
+{
+  "files": {
+    "prompt-template.txt": "__sdps/subject__, __sdps/character__, __sdps/rating__, __sdps/expression__, __sdps/attire__, __sdps/framing__, __sdps/location__, __sdps/other__, masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest\n",
+    "sdps/attire.txt": "school uniform\n",
+    "sdps/character.txt": "hatsune miku \\(vocaloid\\)\n",
+    "sdps/expression.txt": "(smile:0.8), blush\n",
+    "sdps/framing.txt": "(from side:0.5)\n",
+    "sdps/location.txt": "classroom\n",
+    "sdps/other.txt": "holding book\n",
+    "sdps/rating.txt": "general\n",
+    "sdps/subject.txt": "1girl, solo\n"
+  },
+  "notes": [
+    "prompt-template.txt と sdps/*.txt を dynamic-prompts の wildcards ディレクトリ直下に配置してください(__sdps/<axis>__ が sdps/<axis>.txt を参照します)",
+    "ネガティブは wildcard 出力に含まれません。text 形式を使ってください"
+  ]
+}

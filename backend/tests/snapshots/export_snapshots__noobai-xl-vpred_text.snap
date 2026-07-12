@@ -1,0 +1,10 @@
+---
+source: tests/export_snapshots.rs
+expression: out
+---
+{
+  "files": {
+    "prompt.txt": "1girl, solo, hatsune miku \\(vocaloid\\), general, (smile:0.8), blush, school uniform, (from side:0.5), classroom, holding book, masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest\n\nNegative prompt: lowres, (worst quality, bad quality:1.2), bad anatomy, sketch, jpeg artifacts, signature, watermark, old, oldest, censored, bar_censor, chibi, simple background, extra fingers\n\n# CFG 4-5 / Steps 28-35 / Sampler Euler (Karras不可)\n# V-pred: ModelSamplingDiscrete + RescaleCFG(0.2)\n\n<lora:HS-Rhapsodic:0.7:0.4>\n"
+  },
+  "notes": []
+}

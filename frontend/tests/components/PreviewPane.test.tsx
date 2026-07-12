@@ -22,6 +22,11 @@ const COMPOSE_RESULT = {
   lora_suffix: "",
 };
 
+const EXPORT_RESULT = {
+  files: { "prompt.txt": "smile, school uniform, masterpiece\n\nNegative prompt: lowres\n" },
+  notes: [],
+};
+
 const MODEL_PRESETS_RESPONSE = [
   {
     id: "noobai-xl-vpred",
@@ -76,6 +81,9 @@ function stubApi() {
       if (url.includes("/api/presets/models")) {
         return jsonResponse(MODEL_PRESETS_RESPONSE);
       }
+      if (url.includes("/api/export")) {
+        return jsonResponse(EXPORT_RESULT);
+      }
       return jsonResponse({});
     }),
   );
@@ -116,6 +124,7 @@ describe("PreviewPane", () => {
       dismissed: [],
       profile: "a1111",
       loras: [],
+      recipeName: null,
     });
   });
 
@@ -398,5 +407,79 @@ describe("PreviewPane", () => {
 
     expect(await screen.findByText("更新中…")).toBeInTheDocument();
     expect(screen.queryByTestId("warning-list")).toBeNull();
+  });
+
+  it("エクスポートで形式を選ぶとAPIを呼び結果モーダルを開く", async () => {
+    stubApi();
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    await screen.findByText("smile, school uniform, masterpiece");
+
+    fireEvent.click(screen.getByRole("button", { name: "エクスポート ▾" }));
+    fireEvent.click(screen.getByRole("button", { name: "テキスト (.txt)" }));
+
+    expect(await screen.findByRole("dialog", { name: "エクスポート結果" })).toBeInTheDocument();
+    expect(screen.getByText("prompt.txt")).toBeInTheDocument();
+
+    const fetchMock = vi.mocked(fetch);
+    const exportCall = fetchMock.mock.calls.find((c) => String(c[0]).includes("/api/export"));
+    expect(exportCall).toBeDefined();
+    const body = JSON.parse(String(exportCall?.[1]?.body)) as {
+      format: string;
+      slots: Record<string, unknown>;
+      exported_at?: string;
+      name?: string;
+    };
+    expect(body.format).toBe("text");
+    expect(body.slots.expression).toBeDefined();
+    // exported_at はフロント付与の ISO 8601
+    expect(body.exported_at).toMatch(/^\d{4}-\d{2}-\d{2}T/u);
+    // 未保存ボード(recipeName null)では name キーを送らない
+    expect(body.name).toBeUndefined();
+  });
+
+  it("保存済みレシピ名があればnameとして送る", async () => {
+    stubApi();
+    useSlotStore.setState({ recipeName: "マイレシピ" });
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    await screen.findByText("smile, school uniform, masterpiece");
+
+    fireEvent.click(screen.getByRole("button", { name: "エクスポート ▾" }));
+    fireEvent.click(screen.getByRole("button", { name: "レシピ JSON" }));
+    await screen.findByRole("dialog", { name: "エクスポート結果" });
+
+    const fetchMock = vi.mocked(fetch);
+    const exportCall = fetchMock.mock.calls.find((c) => String(c[0]).includes("/api/export"));
+    const body = JSON.parse(String(exportCall?.[1]?.body)) as { name?: string; format: string };
+    expect(body.name).toBe("マイレシピ");
+    expect(body.format).toBe("json");
+  });
+
+  it("isStale中はエクスポートボタンを無効化する", async () => {
+    stubApiPendingCompose();
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+
+    expect(await screen.findByText("更新中…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "エクスポート ▾" })).toBeDisabled();
+  });
+
+  it("presets未ロードでもエクスポート導線は描画される", async () => {
+    // presets が空配列(preset === undefined)でも gen_params ブロックの外にあるため導線は出る
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/compose")) {
+          return jsonResponse(COMPOSE_RESULT);
+        }
+        return jsonResponse([]);
+      }),
+    );
+    useSlotStore.getState().addTag("expression", "smile");
+    renderPane();
+    await screen.findByText("smile, school uniform, masterpiece");
+    expect(screen.getByRole("button", { name: "エクスポート ▾" })).toBeInTheDocument();
   });
 });

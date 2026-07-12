@@ -1,0 +1,10 @@
+---
+source: tests/export_snapshots.rs
+expression: out
+---
+{
+  "files": {
+    "recipe.json": "{\n  \"schema\": \"sd-prompt-studio/recipe@1\",\n  \"name\": \"代表レシピ\",\n  \"model\": \"illustrious-xl-v01\",\n  \"memo\": \"\",\n  \"slots\": {\n    \"attire\": [\n      {\n        \"name\": \"seifuku\"\n      },\n      {\n        \"name\": \"school uniform\"\n      }\n    ],\n    \"character\": [\n      {\n        \"name\": \"hatsune miku (vocaloid)\"\n      }\n    ],\n    \"expression\": [\n      {\n        \"name\": \"smile\",\n        \"weight\": 0.8\n      },\n      {\n        \"name\": \"blush\"\n      }\n    ],\n    \"framing\": [\n      {\n        \"name\": \"from side\",\n        \"weight\": 0.5\n      }\n    ],\n    \"location\": [\n      {\n        \"name\": \"classroom\"\n      }\n    ],\n    \"negative\": [\n      {\n        \"name\": \"extra fingers\"\n      }\n    ],\n    \"other\": [\n      {\n        \"name\": \"holding book\"\n      }\n    ],\n    \"rating\": [\n      {\n        \"name\": \"general\"\n      }\n    ],\n    \"subject\": [\n      {\n        \"name\": \"1girl\"\n      },\n      {\n        \"name\": \"solo\"\n      }\n    ]\n  },\n  \"loras\": [\n    {\n      \"name\": \"HS-Rhapsodic\",\n      \"model_weight\": 0.7,\n      \"clip_weight\": 0.4\n    }\n  ],\n  \"exported_at\": \"2026-07-13T00:00:00.000Z\"\n}\n"
+  },
+  "notes": []
+}
