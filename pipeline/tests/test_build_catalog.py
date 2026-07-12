@@ -1,5 +1,6 @@
 """build_catalog のテスト。DB はすべて tmp_path 上に作る。"""
 import json
+import math
 import sqlite3
 from pathlib import Path
 
@@ -1291,3 +1292,136 @@ def test_miniビルドは共起がfixturesから投入されmetaに記録され�
         "SELECT value FROM meta WHERE key = 'count_cooccurrence'"
     ).fetchone() == (str(n),)
     conn.close()
+
+
+@pytest.fixture
+def mini_stats(tmp_path):
+    """M4a: works_norm / tags_norm / tag_exclusions を持つ最小の stats DB。
+
+    対象(フィルタ通過)は work 1〜4 + 8 の 5 作品(= PMI の母数 N):
+    - work 5: arch='nai'(除外) / work 6: quality_flag='bad'(除外)
+    - work 7: dedup_cluster=1(非代表・除外)。work 4 は dedup_cluster=4(自己代表・通過)
+    - work 1〜3 は dedup_cluster NULL(単独作品 — 代表として通過すること)
+    - work 8: 対象条件を満たすが保持タグゼロ(masterpiece のみ)—
+      **タグ保持と独立に母数へ入ること**の検証用(codex レビュー致命 1)
+    タグ出現(通過分): smile=4(w1-4) / classroom=2(w1,2) / street=3(w1,2,3)
+    / school uniform=2(w3,4) / beach=2(w3,4)
+    除外検証タグ: masterpiece(tag_exclusions) / lowres(is_negative=1)
+    / 1girl(from_preset=1) / zzz(catalog 非実在) / work1 の smile 重複行(DISTINCT)
+    """
+    path = tmp_path / "stats.db"
+    s = sqlite3.connect(path)
+    s.execute(
+        "CREATE TABLE works_norm(work_id INTEGER PRIMARY KEY, arch TEXT,"
+        " quality_flag TEXT, dedup_cluster INTEGER)"
+    )
+    s.execute(
+        "CREATE TABLE tags_norm(work_id INTEGER, tag_canon TEXT,"
+        " is_negative INTEGER, from_preset INTEGER)"
+    )
+    s.execute("CREATE TABLE tag_exclusions(tag_canon TEXT PRIMARY KEY, reason TEXT)")
+    s.executemany(
+        "INSERT INTO works_norm VALUES(?, ?, ?, ?)",
+        [
+            (1, "illustrious", "ok", None),
+            (2, "noobai", "ok", None),
+            (3, "illustrious", "ok", None),
+            (4, "illustrious", "ok", 4),
+            (5, "nai", "ok", None),
+            (6, "illustrious", "bad", None),
+            (7, "illustrious", "ok", 1),
+            (8, "illustrious", "ok", None),
+        ],
+    )
+    tag_rows = [
+        (1, "smile", 0, 0), (1, "smile", 0, 0),  # 重複行(DISTINCT 検証)
+        (1, "classroom", 0, 0), (1, "street", 0, 0),
+        (1, "masterpiece", 0, 0), (1, "lowres", 1, 0), (1, "1girl", 0, 1),
+        (1, "zzz", 0, 0),
+        (2, "smile", 0, 0), (2, "classroom", 0, 0), (2, "street", 0, 0),
+        (3, "smile", 0, 0), (3, "school uniform", 0, 0), (3, "beach", 0, 0),
+        (3, "street", 0, 0),
+        (4, "smile", 0, 0), (4, "school uniform", 0, 0), (4, "beach", 0, 0),
+        (5, "smile", 0, 0), (5, "classroom", 0, 0),
+        (6, "smile", 0, 0), (6, "classroom", 0, 0),
+        (7, "smile", 0, 0), (7, "classroom", 0, 0),
+        (8, "masterpiece", 0, 0),
+    ]
+    s.executemany("INSERT INTO tags_norm VALUES(?, ?, ?, ?)", tag_rows)
+    s.execute("INSERT INTO tag_exclusions VALUES('masterpiece', 'quality')")
+    s.commit()
+    s.close()
+    return path
+
+
+def test_共起はフィルタを通った作品とタグだけで計算される(db_with_tags, mini_stats, monkeypatch, capsys):
+    monkeypatch.setattr(build_catalog, "COOC_MIN_TAG_WORKS", 2)
+    monkeypatch.setattr(build_catalog, "COOC_MIN_PAIR_COUNT", 2)
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+
+    n_works, n_tags, n_rows = build_catalog.import_cooccurrence(db_with_tags, mini_stats)
+
+    # arch / quality_flag / dedup(NULL は代表)フィルタ後の対象作品集合。
+    # w8 は保持タグゼロだが対象条件を満たすため母数に入る(N はタグ保持と独立 — §1)
+    assert n_works == 5
+    # 除外タグはペアに現れない
+    for banned in ("masterpiece", "lowres", "1girl", "zzz"):
+        assert db_with_tags.execute(
+            "SELECT COUNT(*) FROM cooccurrence WHERE tag_a = ? OR tag_b = ?",
+            (banned, banned),
+        ).fetchone() == (0,)
+    # 突合除外の報告が出る(zzz の 1 行分)
+    assert "突合で除外 1 行" in capsys.readouterr().err
+
+
+def test_共起のPMIは手計算値と一致し両方向格納される(db_with_tags, mini_stats, monkeypatch):
+    monkeypatch.setattr(build_catalog, "COOC_MIN_TAG_WORKS", 2)
+    monkeypatch.setattr(build_catalog, "COOC_MIN_PAIR_COUNT", 2)
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+
+    build_catalog.import_cooccurrence(db_with_tags, mini_stats)
+
+    # N=5(保持タグゼロの w8 込み)。smile=4作品 × classroom=2作品、共起 2
+    # (w1 の重複行は DISTINCT で 1 扱い — 重複が効くと freq/式が崩れるため同時に検証される):
+    # pmi = log2(2*5 / (4*2)) = log2(1.25)
+    row = db_with_tags.execute(
+        "SELECT count, pmi, axis_b FROM cooccurrence"
+        " WHERE tag_a = 'smile' AND tag_b = 'classroom'"
+    ).fetchone()
+    assert row[0] == 2
+    assert row[1] == pytest.approx(math.log2(2 * 5 / (4 * 2)))
+    assert row[2] == "location"
+    # classroom(2)× street(3)の共起 2: pmi = log2(2*5 / (2*3))
+    assert db_with_tags.execute(
+        "SELECT pmi FROM cooccurrence WHERE tag_a = 'classroom' AND tag_b = 'street'"
+    ).fetchone()[0] == pytest.approx(math.log2(2 * 5 / (2 * 3)))
+    # 両方向: 逆向きの行が存在し axis_b は tag_b 側の軸(smile=expression)
+    assert db_with_tags.execute(
+        "SELECT axis_b FROM cooccurrence WHERE tag_a = 'classroom' AND tag_b = 'smile'"
+    ).fetchone() == ("expression",)
+
+
+def test_共起はaxis_b別topKでcount降順に足切りされmetaに記録される(db_with_tags, mini_stats, monkeypatch):
+    monkeypatch.setattr(build_catalog, "COOC_MIN_TAG_WORKS", 2)
+    monkeypatch.setattr(build_catalog, "COOC_MIN_PAIR_COUNT", 2)
+    monkeypatch.setattr(build_catalog, "COOC_TOP_K", 1)
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+
+    build_catalog.import_cooccurrence(db_with_tags, mini_stats)
+
+    # smile の location 候補は classroom(count 2)と street(count 3)。
+    # K=1 では count 降順で street だけが残る(残ったタグ名まで検証 — count 優先の証明)
+    rows = db_with_tags.execute(
+        "SELECT tag_b FROM cooccurrence WHERE tag_a = 'smile' AND axis_b = 'location'"
+    ).fetchall()
+    assert rows == [("street",)]
+    # meta に規模・閾値・入力識別子が入る(パスは記録しない)
+    meta = dict(db_with_tags.execute("SELECT key, value FROM meta WHERE key LIKE 'cooc_%'"))
+    assert meta["cooc_works"] == "5"
+    assert meta["cooc_top_k"] == "1"
+    assert "cooc_input_size" in meta and "cooc_input_mtime" in meta
+
+
+def test_存在しないstats_dbで共起計算は明確なエラー(db_with_tags, tmp_path):
+    with pytest.raises(FileNotFoundError, match="stats-db"):
+        build_catalog.import_cooccurrence(db_with_tags, tmp_path / "none.db")

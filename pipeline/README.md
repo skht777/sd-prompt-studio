@@ -29,5 +29,12 @@ python3 build_catalog.py --mini --out ../e2e/fixtures/catalog-mini.sqlite
 python3 -m pytest tests/ -v
 ```
 
-`$STATS_DB` は axis_map を持つローカル DB のパス(CLAUDE.local.md 参照)。
-省略時は axis なしの縮退ビルドになる。
+`$STATS_DB` は axis_map・works_norm・tags_norm・tag_exclusions を持つローカル DB のパス
+(CLAUDE.local.md 参照)。省略時は axis なし・共起なしの縮退ビルドになる。
+
+## 共起の事前計算(M4a)
+
+`--stats-db` 指定時は第2段として cooccurrence も充填する(所要は数分規模)。
+スキップは `--no-cooccurrence`。閾値・対象規模・入力識別子は catalog の meta
+(`cooc_*` キー)に記録される。共起データの再計算(四半期の再同期時など)は
+同じコマンドの再実行でよい(cooccurrence は全削除してから入れ直す)。
