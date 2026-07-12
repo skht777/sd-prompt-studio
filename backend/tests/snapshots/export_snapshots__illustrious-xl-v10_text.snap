@@ -1,0 +1,10 @@
+---
+source: tests/export_snapshots.rs
+expression: out
+---
+{
+  "files": {
+    "prompt.txt": "1girl, solo, hatsune miku \\(vocaloid\\), general, (smile:0.8), blush, school uniform, (from side:0.5), classroom, holding book, masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest\n\nNegative prompt: worst quality, comic, multiple views, bad quality, low quality, lowres, displeasing, very displeasing, bad anatomy, bad hands, scan artifacts, monochrome, greyscale, twitter username, jpeg artifacts, 2koma, 4koma, guro, extra digits, fewer digits, jaggy lines, unclear, extra fingers\n\n# CFG 4-6 / Steps 25-30 / Sampler Euler a\n# v1.0: 自然文ハイブリッド部分対応\n\n<lora:HS-Rhapsodic:0.7:0.4>\n"
+  },
+  "notes": []
+}
