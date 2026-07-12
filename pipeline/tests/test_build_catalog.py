@@ -1409,7 +1409,7 @@ def test_共起はaxis_b別topKでcount降順に足切りされmetaに記録さ�
 
     build_catalog.import_cooccurrence(db_with_tags, mini_stats)
 
-    # smile の location 候補は classroom(count 2)と street(count 3)。
+    # smile の location 候補は classroom(count 2)・beach(count 2)・street(count 3)。
     # K=1 では count 降順で street だけが残る(残ったタグ名まで検証 — count 優先の証明)
     rows = db_with_tags.execute(
         "SELECT tag_b FROM cooccurrence WHERE tag_a = 'smile' AND axis_b = 'location'"
@@ -1420,6 +1420,49 @@ def test_共起はaxis_b別topKでcount降順に足切りされmetaに記録さ�
     assert meta["cooc_works"] == "5"
     assert meta["cooc_top_k"] == "1"
     assert "cooc_input_size" in meta and "cooc_input_mtime" in meta
+
+
+def test_共起topKはcount同数ならpmi降順で残す(db_with_tags, tmp_path, monkeypatch):
+    """count 同数の候補は pmi が高い方が top-K に生き残る(2 次基準の固定)。"""
+    monkeypatch.setattr(build_catalog, "COOC_MIN_TAG_WORKS", 2)
+    monkeypatch.setattr(build_catalog, "COOC_MIN_PAIR_COUNT", 2)
+    monkeypatch.setattr(build_catalog, "COOC_TOP_K", 1)
+    path = tmp_path / "tie_stats.db"
+    s = sqlite3.connect(path)
+    s.execute(
+        "CREATE TABLE works_norm(work_id INTEGER PRIMARY KEY, arch TEXT,"
+        " quality_flag TEXT, dedup_cluster INTEGER)"
+    )
+    s.execute(
+        "CREATE TABLE tags_norm(work_id INTEGER, tag_canon TEXT,"
+        " is_negative INTEGER, from_preset INTEGER)"
+    )
+    s.execute("CREATE TABLE tag_exclusions(tag_canon TEXT PRIMARY KEY, reason TEXT)")
+    s.executemany(
+        "INSERT INTO works_norm VALUES(?, 'illustrious', 'ok', NULL)",
+        [(1,), (2,), (3,), (4,)],
+    )
+    # smile の location 候補 2 つを count 同数(2)・pmi 差ありに:
+    # classroom(freq 2 → pmi=log2(2*4/(3*2)))> beach(freq 3 → pmi=log2(2*4/(3*3)))
+    s.executemany(
+        "INSERT INTO tags_norm VALUES(?, ?, 0, 0)",
+        [
+            (1, "smile"), (1, "classroom"), (1, "beach"),
+            (2, "smile"), (2, "classroom"), (2, "beach"),
+            (3, "beach"),
+            (4, "smile"),
+        ],
+    )
+    s.commit()
+    s.close()
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+
+    build_catalog.import_cooccurrence(db_with_tags, path)
+
+    rows = db_with_tags.execute(
+        "SELECT tag_b FROM cooccurrence WHERE tag_a = 'smile' AND axis_b = 'location'"
+    ).fetchall()
+    assert rows == [("classroom",)]
 
 
 def test_存在しないstats_dbで共起計算は明確なエラー(db_with_tags, tmp_path):

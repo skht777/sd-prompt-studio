@@ -305,7 +305,7 @@ def import_cooccurrence(conn: sqlite3.Connection, stats_db: Path) -> tuple[int, 
         work_sql = (
             "SELECT t.work_id, t.tag_canon FROM works_norm w"
             " JOIN tags_norm t ON t.work_id = w.work_id"
-            f" WHERE w.arch IN ({arch_q}) AND w.quality_flag = 'ok'"
+            f" WHERE w.arch IN ({arch_q}) AND w.quality_flag = 'ok'"  # noqa: S608 - プレースホルダ数のみ動的
             " AND COALESCE(w.dedup_cluster, w.work_id) = w.work_id"
             " AND t.is_negative = 0 AND t.from_preset = 0"
             " AND t.tag_canon NOT IN (SELECT tag_canon FROM tag_exclusions)"
