@@ -30,4 +30,10 @@ describe("suggest types/options", () => {
       10,
     ]);
   });
+
+  it("タグ順序が違っても同じqueryKeyになる", () => {
+    expect(suggestOptions(["b", "a"], "location", 10).queryKey).toEqual(
+      suggestOptions(["a", "b"], "location", 10).queryKey,
+    );
+  });
 });

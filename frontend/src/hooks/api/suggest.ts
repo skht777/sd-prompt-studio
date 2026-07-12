@@ -15,10 +15,14 @@ async function fetchSuggest(
 }
 
 // 共起サジェスト(m4-design §2)。入力タグは呼び出し側で debounce 済みを渡す
+// タグ順序を正規化(sort)してから queryKey とリクエストの両方に使う。
+// suggest API のランキングは入力タグ順に依存しないため、ボード上の並びが違っても
+// 同じキャッシュに当たる(振る舞い不変)
 export function suggestOptions(tags: string[], axis: SuggestAxis, limit = 10) {
+  const sortedTags = tags.toSorted();
   return queryOptions({
-    queryKey: ["suggest", axis, tags, limit],
-    queryFn: () => fetchSuggest(tags, axis, limit),
+    queryKey: ["suggest", axis, sortedTags, limit],
+    queryFn: () => fetchSuggest(sortedTags, axis, limit),
     enabled: tags.length > 0,
     staleTime: 30_000,
     // タグ追加の連続操作中に前回候補を保持してちらつきを防ぐ(compose と同方針)。
