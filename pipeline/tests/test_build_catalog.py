@@ -1234,3 +1234,31 @@ def test_実starters_seedsが構造検証を通る():
     real = build_catalog.SEEDS_DIR / "starters" / "presets.yaml"
     data = yaml.safe_load(real.read_text(encoding="utf-8"))
     assert build_catalog._validate_starter_seeds(data) == []
+
+
+def test_共起fixtureは両方向とaxis_b付きで投入される(db_with_tags):
+    build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
+
+    n = build_catalog.import_cooccurrence_fixtures(db_with_tags, FIXTURES / "cooccurrence.csv")
+
+    assert n == 14  # 片方向 7 行 × 両方向
+    assert db_with_tags.execute(
+        "SELECT count, pmi, axis_b FROM cooccurrence"
+        " WHERE tag_a = 'classroom' AND tag_b = 'school uniform'"
+    ).fetchone() == (300, 4.2, "attire")
+    # 逆方向は tag_b(classroom)の軸
+    assert db_with_tags.execute(
+        "SELECT axis_b FROM cooccurrence WHERE tag_a = 'school uniform' AND tag_b = 'classroom'"
+    ).fetchone() == ("location",)
+    # axis 未分類(1girl)が tag_b 側のときは axis_b NULL
+    assert db_with_tags.execute(
+        "SELECT axis_b FROM cooccurrence WHERE tag_a = 'school uniform' AND tag_b = '1girl'"
+    ).fetchone() == (None,)
+
+
+def test_共起fixtureにcatalog非実在タグがあればエラー(db_with_tags, tmp_path):
+    bad = tmp_path / "cooc.csv"
+    bad.write_text("smile,zzz no such tag,10,1.0\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="非実在タグ"):
+        build_catalog.import_cooccurrence_fixtures(db_with_tags, bad)

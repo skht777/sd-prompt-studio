@@ -226,6 +226,34 @@ def import_axis(
     return conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
 
 
+def import_cooccurrence_fixtures(conn: sqlite3.Connection, csv_path: Path) -> int:
+    """fixtures の共起 CSV(tag_a,tag_b,count,pmi の片方向・正準形)を両方向で投入する(mini 用)。
+
+    - axis_b は catalog の tags.axis から付与(各方向の tag_b 側の軸)
+    - catalog に存在しないタグはエラーにする(手整備 fixture のため黙って捨てない)
+    """
+    axis_of = {r[0]: r[1] for r in conn.execute("SELECT name, axis FROM tags")}
+    rows: list[tuple[str, str, int, float, str | None]] = []
+    with csv_path.open(encoding="utf-8", newline="") as f:
+        for row in csv.reader(f):
+            if len(row) < 4:
+                raise ValueError(f"cooccurrence fixture の列数が不正です: {row}")
+            a, b = row[0].strip(), row[1].strip()
+            count, pmi = int(row[2]), float(row[3])
+            for tag in (a, b):
+                if tag not in axis_of:
+                    raise ValueError(f"cooccurrence fixture に catalog 非実在タグ: {tag}")
+            rows.append((a, b, count, pmi, axis_of[b]))
+            rows.append((b, a, count, pmi, axis_of[a]))
+    conn.executemany(
+        "INSERT OR REPLACE INTO cooccurrence(tag_a, tag_b, count, pmi, axis_b)"
+        " VALUES(?, ?, ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    return len(rows)
+
+
 def build_search_index(conn: sqlite3.Connection) -> int:
     """contentless FTS5(trigram)を tags/translations/aliases から構築する。
 
