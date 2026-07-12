@@ -52,7 +52,7 @@ export function SlotBoard() {
     }
   };
 
-  const suggestionsFor = (axis: SlotAxis): string[] | undefined => {
+  const seedChipsFor = (axis: SlotAxis): string[] | undefined => {
     if (axis === "subject") {
       return seeds.data?.subject;
     }
@@ -74,8 +74,8 @@ export function SlotBoard() {
             onRemove={removeTag}
             onMoveUp={moveUp}
             onMoveDown={moveDown}
-            suggestions={suggestionsFor(axis)}
-            onSuggestion={toggleSeed}
+            seedChips={seedChipsFor(axis)}
+            onSeedChipToggle={toggleSeed}
             headerAction={
               axis === "expression" ? (
                 <button
