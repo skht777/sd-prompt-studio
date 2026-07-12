@@ -11,6 +11,7 @@ pub mod recipes;
 pub mod rules;
 pub mod starters;
 pub mod styles;
+pub mod suggest;
 pub mod tag_text;
 pub mod tokens;
 pub mod user_db;

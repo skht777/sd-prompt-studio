@@ -1,17 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { expressionSeedsOptions } from "../hooks/api/expressions";
 import { slotSeedsOptions } from "../hooks/api/presets";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useCatalogStore } from "../stores/catalogStore";
 import { useSlotStore } from "../stores/slotStore";
 import { useUiStore } from "../stores/uiStore";
 import type { AxisFilter } from "../types/catalog";
 import { EDITABLE_SLOTS, SLOT_LABELS } from "../types/slots";
 import type { SlotAxis } from "../types/slots";
+import { SUGGEST_INPUT_AXES, isSuggestAxis } from "../types/suggest";
 import { QualitySection } from "./QualitySection";
 import { SlotSection } from "./SlotSection";
 import { StarterPanel } from "./starter/StarterPanel";
 import { deriveStarterMode } from "./starter/starterMode";
 import { StyleDesigner } from "./StyleDesigner";
+import { SuggestRow } from "./SuggestRow";
 
 // スロット軸 → カタログのブラウズ軸(グループを持つコンテンツ軸のみ。
 // expression/style は専用デザイナーが主導線、other は初回グループ被覆なしのため対象外)
@@ -40,6 +44,21 @@ export function SlotBoard() {
   const starterCollapsed = useUiStore((s) => s.starterCollapsed);
   const starterExpanded = useUiStore((s) => s.starterExpanded);
   const starterMode = deriveStarterMode(slots, starterCollapsed, starterExpanded);
+  // サジェスト入力(subject+コンテンツ9軸のタグ名。m4-design §2)を1箇所で debounce する
+  const inputTags = useMemo(
+    () => SUGGEST_INPUT_AXES.flatMap((a) => slots[a].map((t) => t.name)),
+    [slots],
+  );
+  const debouncedInputTags = useDebouncedValue(inputTags, 300);
+  // 既存タグ除外用(編集可能な全軸 + negative — ネガに置いたタグをポジ候補に出さない)
+  const boardTags = useMemo(
+    () =>
+      new Set([...EDITABLE_SLOTS, "negative" as const].flatMap((a) => slots[a].map((t) => t.name))),
+    [slots],
+  );
+  // ✨ で展開中の軸(同軸を再クリックで畳む)
+  const [expandedSuggest, setExpandedSuggest] = useState<SlotAxis | null>(null);
+  const expressionSeeds = useQuery(expressionSeedsOptions());
 
   // シードチップのトグル。rating は単一選択(general と explicit の同居は矛盾するため)
   const toggleSeed = (axis: SlotAxis, name: string) => {
@@ -52,7 +71,7 @@ export function SlotBoard() {
     }
   };
 
-  const suggestionsFor = (axis: SlotAxis): string[] | undefined => {
+  const seedChipsFor = (axis: SlotAxis): string[] | undefined => {
     if (axis === "subject") {
       return seeds.data?.subject;
     }
@@ -74,8 +93,23 @@ export function SlotBoard() {
             onRemove={removeTag}
             onMoveUp={moveUp}
             onMoveDown={moveDown}
-            suggestions={suggestionsFor(axis)}
-            onSuggestion={toggleSeed}
+            seedChips={seedChipsFor(axis)}
+            onSeedChipToggle={toggleSeed}
+            suggestRow={
+              isSuggestAxis(axis) ? (
+                <SuggestRow
+                  axis={axis}
+                  inputTags={debouncedInputTags}
+                  boardTags={boardTags}
+                  expanded={expandedSuggest === axis}
+                  links={axis === "expression" ? expressionSeeds.data?.links : undefined}
+                  expressionTags={
+                    axis === "expression" ? slots.expression.map((t) => t.name) : undefined
+                  }
+                  onAdd={addTag}
+                />
+              ) : undefined
+            }
             headerAction={
               axis === "expression" ? (
                 <button
@@ -93,15 +127,30 @@ export function SlotBoard() {
                 >
                   🎨 画風デザイナー
                 </button>
-              ) : BROWSABLE_AXES[axis] === undefined ? undefined : (
-                <button
-                  type="button"
-                  aria-label={`${SLOT_LABELS[axis]} をブラウズ`}
-                  onClick={() => browseAxis(BROWSABLE_AXES[axis] as AxisFilter)}
-                  className="cursor-pointer text-xs text-accent hover:underline"
-                >
-                  🧭 探す
-                </button>
+              ) : BROWSABLE_AXES[axis] === undefined && !isSuggestAxis(axis) ? undefined : (
+                // subject / rating / character は両方 undefined のため上の条件で headerAction なし
+                <span className="flex items-center gap-2">
+                  {BROWSABLE_AXES[axis] !== undefined && (
+                    <button
+                      type="button"
+                      aria-label={`${SLOT_LABELS[axis]} をブラウズ`}
+                      onClick={() => browseAxis(BROWSABLE_AXES[axis] as AxisFilter)}
+                      className="cursor-pointer text-xs text-accent hover:underline"
+                    >
+                      🧭 探す
+                    </button>
+                  )}
+                  {isSuggestAxis(axis) && (
+                    <button
+                      type="button"
+                      aria-label={`${SLOT_LABELS[axis]} のサジェストを展開`}
+                      onClick={() => setExpandedSuggest((cur) => (cur === axis ? null : axis))}
+                      className="cursor-pointer text-xs text-accent hover:underline"
+                    >
+                      ✨ サジェスト
+                    </button>
+                  )}
+                </span>
               )
             }
           />

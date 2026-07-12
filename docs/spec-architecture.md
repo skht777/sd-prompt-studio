@@ -42,7 +42,7 @@ GET  /api/tags/search?q=&axis=&limit=       # FTS + エイリアス名寄せ、p
 GET  /api/tags/:name                        # 詳細(軸、エイリアス、共起上位、所属タググループ)
 GET  /api/groups?axis=                      # タググループツリー(ブラウズモード)
 GET  /api/groups/{slug}/tags                # グループメンバー(TagHit 形)
-GET  /api/suggest?tags=a,b&axis=            # 共起サジェスト(PMI順)
+GET  /api/suggest?tags=a,b&axis=&limit=     # 共起サジェスト(一致数→PMI→count順、limit 既定10)
 GET  /api/presets/models                    # モデルプリセット一覧(seeds 由来)
 GET  /api/seeds/expressions                 # 表情プリセット
 GET  /api/seeds/styles                      # 画風辞書(media/year/artist_bands)+ guards(lora_max_total 等)

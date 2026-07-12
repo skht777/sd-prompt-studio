@@ -13,13 +13,16 @@ from __future__ import annotations
 
 import argparse
 import csv
+import heapq
 import json
+import math
 import re
 import sqlite3
 import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import yaml
 
@@ -30,6 +33,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCHEMA_PATH = SCRIPT_DIR / "catalog_schema.sql"
 FIXTURES_DIR = SCRIPT_DIR / "fixtures"
 SEEDS_DIR = SCRIPT_DIR.parent / "seeds"
+
+
+def _ro_uri(path: Path) -> str:
+    """SQLite の read-only URI。?, #, % を含むパスも安全に percent-encode する。"""
+    return f"file:{quote(str(path.resolve()), safe='/')}?mode=ro"
 
 
 def init_db(conn: sqlite3.Connection) -> None:
@@ -199,7 +207,7 @@ def import_axis(
     """9軸分類を tags.axis に付与する。
 
     - axis_csv(mini 用): tag_canon,axis の2列 CSV
-    - stats_db: axis_map(tag_canon, axis, …)を ATTACH して UPDATE
+    - stats_db: axis_map(tag_canon, axis, …)を read-only 接続で読んで UPDATE
     - どちらも無い場合は警告のみ(公開ソースだけの縮退ビルド)
     """
     if axis_csv is not None:
@@ -209,21 +217,175 @@ def import_axis(
     elif stats_db is not None:
         if not stats_db.exists():
             raise FileNotFoundError(f"stats-db がありません: {stats_db}")
-        conn.execute("ATTACH DATABASE ? AS stats", (str(stats_db),))
+        # 上流 DB は read-only で開く(ATTACH だと接続全体に書き込み権限が残るため別接続方式)
+        src = sqlite3.connect(_ro_uri(stats_db), uri=True)
         try:
-            conn.execute(
-                "UPDATE tags SET axis = ("
-                "  SELECT axis FROM stats.axis_map WHERE tag_canon = tags.name"
-                ") WHERE name IN (SELECT tag_canon FROM stats.axis_map)"
-            )
-            conn.commit()
+            pairs = [
+                (axis, tag) for tag, axis in src.execute("SELECT tag_canon, axis FROM axis_map")
+            ]
         finally:
-            conn.execute("DETACH DATABASE stats")
+            src.close()
+        conn.executemany("UPDATE tags SET axis = ? WHERE name = ?", pairs)
     else:
         print("警告: --stats-db 未指定のため axis なしの縮退ビルドです", file=sys.stderr)
         return 0
     conn.commit()
     return conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
+
+
+def import_cooccurrence_fixtures(conn: sqlite3.Connection, csv_path: Path) -> int:
+    """fixtures の共起 CSV(tag_a,tag_b,count,pmi の片方向・正準形)を両方向で投入する(mini 用)。
+
+    - axis_b は catalog の tags.axis から付与(各方向の tag_b 側の軸)
+    - catalog に存在しないタグはエラーにする(手整備 fixture のため黙って捨てない)
+    """
+    axis_of = {r[0]: r[1] for r in conn.execute("SELECT name, axis FROM tags")}
+    rows: list[tuple[str, str, int, float, str | None]] = []
+    with csv_path.open(encoding="utf-8", newline="") as f:
+        for row in csv.reader(f):
+            if len(row) != 4:
+                raise ValueError(f"cooccurrence fixture の列数が不正です: {row}")
+            a, b = row[0].strip(), row[1].strip()
+            count, pmi = int(row[2]), float(row[3])
+            for tag in (a, b):
+                if tag not in axis_of:
+                    raise ValueError(f"cooccurrence fixture に catalog 非実在タグ: {tag}")
+            rows.append((a, b, count, pmi, axis_of[b]))
+            rows.append((b, a, count, pmi, axis_of[a]))
+    conn.executemany(
+        "INSERT OR REPLACE INTO cooccurrence(tag_a, tag_b, count, pmi, axis_b)"
+        " VALUES(?, ?, ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    return len(rows)
+
+
+# 共起事前計算の閾値(m4-design §1。meta に記録して再現性を担保)
+COOC_MIN_TAG_WORKS = 50    # タグの最小作品数
+COOC_MIN_PAIR_COUNT = 10   # ペアの最小共起数
+COOC_TOP_K = 20            # tag_a ごとの axis_b 別上位件数(count 降順・同数は pmi 降順)
+COOC_ARCHES = ("illustrious", "noobai")  # spec-product §3.5 の対象系統
+
+
+def import_cooccurrence(conn: sqlite3.Connection, stats_db: Path) -> tuple[int, int, int]:
+    """正規化済みコーパス DB から共起(count / PMI)を事前計算して充填する(m4-design §1)。
+
+    - 対象作品: arch IN COOC_ARCHES / quality_flag = 'ok' /
+      dedup 代表のみ(dedup_cluster が NULL の単独作品は代表として残す)
+    - タグ側: is_negative = 0 / from_preset = 0 / tag_exclusions 除外 /
+      catalog の tags に存在する語のみ(突合) / 同一作品内は DISTINCT
+    - ペア: 共起 COOC_MIN_PAIR_COUNT 以上 → tag_a ごとに axis_b 別 top-K
+    - 両方向格納。pmi = log2(count * N / (count_a * count_b))
+    - meta に規模・閾値・入力識別子(サイズ + mtime。パスは記録しない)を残す
+    戻り値: (対象作品数, 足切り後タグ数, 格納ペア行数)
+    """
+    if not stats_db.exists():
+        raise FileNotFoundError(f"stats-db がありません: {stats_db}")
+    # 上流 DB は読み取り専用で開く(mode=ro — 絶対に変更しない)
+    src = sqlite3.connect(_ro_uri(stats_db), uri=True)
+    try:
+        arch_q = ",".join("?" for _ in COOC_ARCHES)
+        # PMI の母数 N = 対象作品集合(タグ保持状況と独立 — 保持タグゼロの作品も母数に入る)
+        n_works = src.execute(
+            f"SELECT COUNT(*) FROM works_norm w WHERE w.arch IN ({arch_q})"  # noqa: S608 - プレースホルダ数のみ動的
+            " AND w.quality_flag = 'ok'"
+            " AND COALESCE(w.dedup_cluster, w.work_id) = w.work_id",
+            COOC_ARCHES,
+        ).fetchone()[0]
+        known = {r[0] for r in conn.execute("SELECT name FROM tags")}
+        axis_of = {r[0]: r[1] for r in conn.execute("SELECT name, axis FROM tags")}
+        # フィルタ済み (work_id, tag) を一時テーブルへ(大容量 DB の自己結合を安定させる戦略)。
+        # PRIMARY KEY が同一作品内の重複行を DISTINCT 化する
+        conn.execute("DROP TABLE IF EXISTS temp.wt")
+        conn.execute(
+            "CREATE TEMP TABLE wt(work_id INTEGER NOT NULL, tag TEXT NOT NULL,"
+            " PRIMARY KEY(work_id, tag)) WITHOUT ROWID"
+        )
+        work_sql = (
+            "SELECT t.work_id, t.tag_canon FROM works_norm w"
+            " JOIN tags_norm t ON t.work_id = w.work_id"
+            f" WHERE w.arch IN ({arch_q}) AND w.quality_flag = 'ok'"  # noqa: S608 - プレースホルダ数のみ動的
+            " AND COALESCE(w.dedup_cluster, w.work_id) = w.work_id"
+            " AND t.is_negative = 0 AND t.from_preset = 0"
+            " AND t.tag_canon NOT IN (SELECT tag_canon FROM tag_exclusions)"
+        )
+        excluded = 0
+        batch: list[tuple[int, str]] = []
+        for work_id, tag in src.execute(work_sql, COOC_ARCHES):
+            if tag not in known:  # catalog 突合(存在しないタグをサジェストに出さない規約)
+                excluded += 1
+                continue
+            batch.append((work_id, tag))
+            if len(batch) >= 50_000:
+                conn.executemany("INSERT OR IGNORE INTO wt VALUES(?, ?)", batch)
+                batch.clear()
+        conn.executemany("INSERT OR IGNORE INTO wt VALUES(?, ?)", batch)
+
+        conn.execute("DROP TABLE IF EXISTS temp.tag_freq")
+        conn.execute(
+            "CREATE TEMP TABLE tag_freq AS"
+            " SELECT tag, COUNT(*) AS n FROM wt GROUP BY tag HAVING COUNT(*) >= ?",
+            (COOC_MIN_TAG_WORKS,),
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS temp.idx_wt_tag ON wt(tag)")
+        freq = dict(conn.execute("SELECT tag, n FROM tag_freq"))
+
+        # 片方向(a < b)で数え、両方向へ展開しつつ (tag_a, axis_b) 別 top-K を min-heap で保つ
+        pair_sql = (
+            "SELECT a.tag, b.tag, COUNT(*) FROM wt a"
+            " JOIN wt b ON b.work_id = a.work_id AND b.tag > a.tag"
+            " JOIN tag_freq fa ON fa.tag = a.tag"
+            " JOIN tag_freq fb ON fb.tag = b.tag"
+            " GROUP BY a.tag, b.tag HAVING COUNT(*) >= ?"
+        )
+        buckets: dict[tuple[str, str | None], list[tuple[int, float, str]]] = {}
+        for a, b, c in conn.execute(pair_sql, (COOC_MIN_PAIR_COUNT,)):
+            pmi = math.log2(c * n_works / (freq[a] * freq[b]))
+            for tag_a, tag_b in ((a, b), (b, a)):
+                heap = buckets.setdefault((tag_a, axis_of.get(tag_b)), [])
+                if len(heap) < COOC_TOP_K:
+                    heapq.heappush(heap, (c, pmi, tag_b))
+                else:
+                    heapq.heappushpop(heap, (c, pmi, tag_b))
+        rows = [
+            (tag_a, tag_b, c, pmi, axis_b)
+            for (tag_a, axis_b), heap in buckets.items()
+            for (c, pmi, tag_b) in heap
+        ]
+        conn.execute("DELETE FROM cooccurrence")  # 再実行の冪等性
+        conn.executemany(
+            "INSERT INTO cooccurrence(tag_a, tag_b, count, pmi, axis_b)"
+            " VALUES(?, ?, ?, ?, ?)",
+            rows,
+        )
+        st = stats_db.stat()
+        conn.executemany(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+            [
+                ("cooc_works", str(n_works)),
+                ("cooc_tags", str(len(freq))),
+                ("cooc_pairs", str(len(rows))),
+                ("cooc_excluded_unknown", str(excluded)),
+                ("cooc_min_tag_works", str(COOC_MIN_TAG_WORKS)),
+                ("cooc_min_pair_count", str(COOC_MIN_PAIR_COUNT)),
+                ("cooc_top_k", str(COOC_TOP_K)),
+                ("cooc_input_size", str(st.st_size)),
+                ("cooc_input_mtime", str(int(st.st_mtime))),
+            ],
+        )
+        conn.execute("DROP TABLE IF EXISTS temp.wt")
+        conn.execute("DROP TABLE IF EXISTS temp.tag_freq")
+        conn.commit()
+        # 突合除外の報告(§1「計測・報告」— meta に加えて実行ログにも 1 行出す)
+        print(
+            f"共起: 作品 {n_works} / タグ {len(freq)} / ペア行 {len(rows)}"
+            f"(catalog 突合で除外 {excluded} 行)",
+            file=sys.stderr,
+        )
+        return n_works, len(freq), len(rows)
+    finally:
+        src.close()
 
 
 def build_search_index(conn: sqlite3.Connection) -> int:
@@ -697,16 +859,25 @@ SCALE_FLOORS = {
     "tag_group_members": 500,
 }
 AXIS_FLOOR = 3_000  # axis 付きタグ数(--stats-db 指定時のみ検査)
+COOC_FLOOR = 100_000  # 本番の共起ペア下限(設計時実測は数十万オーダーの保守的下限。m4-design §1)
 
 
 def _count(conn: sqlite3.Connection, table: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608 - table 名は内部定数のみ
 
 
-def check_scale(conn: sqlite3.Connection, mini: bool, *, axis_expected: bool = False) -> list[str]:
+def check_scale(
+    conn: sqlite3.Connection,
+    mini: bool,
+    *,
+    axis_expected: bool = False,
+    cooc_expected: bool = False,
+) -> list[str]:
     """規模検証。mini は「空でない」ことのみ、本番は下限閾値を確認する。
 
     axis_expected=True(--stats-db 指定時)のみ axis 付きタグ数の下限も検査する。
+    cooc_expected=True(mini の fixtures 投入時・--stats-db での共起計算時)のみ
+    cooccurrence の下限も検査する(無条件に検査すると縮退ビルドが壊れる — m4-design §1)。
     """
     errors: list[str] = []
     for table, floor in SCALE_FLOORS.items():
@@ -718,6 +889,11 @@ def check_scale(conn: sqlite3.Connection, mini: bool, *, axis_expected: bool = F
         n_axis = conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
         if n_axis < AXIS_FLOOR:
             errors.append(f"axis付きタグ: {n_axis} 件(下限 {AXIS_FLOOR})")
+    if cooc_expected:
+        n_cooc = _count(conn, "cooccurrence")
+        minimum = 1 if mini else COOC_FLOOR
+        if n_cooc < minimum:
+            errors.append(f"cooccurrence: {n_cooc} 件(下限 {minimum})")
     return errors
 
 
@@ -730,6 +906,7 @@ def write_build_meta(conn: sqlite3.Connection, mini: bool) -> None:
         ("count_translations", str(_count(conn, "translations"))),
         ("count_tag_groups", str(_count(conn, "tag_groups"))),
         ("count_tag_group_members", str(_count(conn, "tag_group_members"))),
+        ("count_cooccurrence", str(_count(conn, "cooccurrence"))),
     ]
     conn.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", rows)
     conn.commit()
@@ -742,6 +919,7 @@ def build(
     stats_db: Path | None,
     cache_dir: Path,
     offline: bool,
+    no_cooccurrence: bool = False,
 ) -> list[str]:
     """カタログを一時ファイルに構築し、成功時のみ out へ置き換える。エラー一覧を返す。
 
@@ -771,6 +949,14 @@ def build(
         import_tags(conn, sources["danbooru"])
         import_translations(conn, sources["manual_jp"], sources["machine_jp"])
         import_axis(conn, stats_db=stats_db, axis_csv=axis_csv)
+        # 第2段: 共起(m4-design §1)。mini は fixtures から充填し、本番は stats DB から事前計算する
+        cooc_expected = False
+        if mini:
+            import_cooccurrence_fixtures(conn, FIXTURES_DIR / "cooccurrence.csv")
+            cooc_expected = True
+        elif stats_db is not None and not no_cooccurrence:
+            import_cooccurrence(conn, stats_db)
+            cooc_expected = True
         # タググループ(spec-tag-discovery §4)。mini は fixtures のキャッシュのみ使う。
         # 本番分岐は slug をキャッシュパス・URL に使う前に _validate_group_seeds で検証し、
         # 不正 slug が resolve_wiki_pages(パス連結)・import_groups へ流れないようにする
@@ -792,7 +978,7 @@ def build(
         # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
         seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)
         errors = group_errors + seed_errors + check_scale(
-            conn, mini, axis_expected=stats_db is not None
+            conn, mini, axis_expected=stats_db is not None, cooc_expected=cooc_expected
         )
         if not errors:
             write_build_meta(conn, mini)
@@ -820,6 +1006,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stats-db", type=Path, default=None, help="axis_map を持つローカル DB")
     parser.add_argument("--cache-dir", type=Path, default=SCRIPT_DIR / "cache")
     parser.add_argument("--offline", action="store_true", help="ダウンロードせずキャッシュのみ使う")
+    parser.add_argument(
+        "--no-cooccurrence", action="store_true", help="共起の事前計算をスキップする"
+    )
     args = parser.parse_args(argv)
 
     errors = build(
@@ -828,6 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
         stats_db=args.stats_db,
         cache_dir=args.cache_dir,
         offline=args.offline,
+        no_cooccurrence=args.no_cooccurrence,
     )
     for e in errors:
         print(f"エラー: {e}", file=sys.stderr)

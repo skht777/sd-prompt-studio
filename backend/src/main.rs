@@ -97,6 +97,14 @@ async fn main() -> anyhow::Result<()> {
             sd_prompt_studio_backend::services::catalog::TagVocabulary::default()
         }
     };
+    // 共起が空なら起動時に一度だけ知らせる(suggest は空配列で縮退する — m4-design §2)
+    match catalog.count_cooccurrence() {
+        Ok(0) => {
+            tracing::warn!("catalog の cooccurrence が空です(共起サジェストは候補を返しません)");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("cooccurrence の確認に失敗: {e}"),
+    }
     let state = AppState {
         catalog,
         presets: Arc::new(presets),

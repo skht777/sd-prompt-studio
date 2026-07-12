@@ -12,10 +12,12 @@ interface SlotSectionProps {
   onMoveUp: (axis: SlotAxis, index: number) => void;
   onMoveDown: (axis: SlotAxis, index: number) => void;
   /** 静的シードのトグルチップ(subject/rating 用) */
-  suggestions?: string[];
-  onSuggestion?: (axis: SlotAxis, name: string) => void;
+  seedChips?: string[];
+  onSeedChipToggle?: (axis: SlotAxis, name: string) => void;
   /** 見出し右端の追加導線(M3a: expression 軸の表情デザイナー起動ボタン等) */
   headerAction?: ReactNode;
+  /** スロット直下の共起サジェスト行(M4a。SlotBoard が SuggestRow を渡す) */
+  suggestRow?: ReactNode;
 }
 
 export function SlotSection({
@@ -24,9 +26,10 @@ export function SlotSection({
   onRemove,
   onMoveUp,
   onMoveDown,
-  suggestions,
-  onSuggestion,
+  seedChips,
+  onSeedChipToggle,
   headerAction,
+  suggestRow,
 }: SlotSectionProps) {
   const [openWeight, setOpenWeight] = useState<string | null>(null);
   const [openInfo, setOpenInfo] = useState<string | null>(null);
@@ -39,16 +42,16 @@ export function SlotSection({
         <h3 className="text-xs font-bold text-muted">{SLOT_LABELS[axis]}</h3>
         {headerAction}
       </div>
-      {suggestions !== undefined && suggestions.length > 0 && (
+      {seedChips !== undefined && seedChips.length > 0 && (
         <div className="mb-1.5 flex flex-wrap gap-1">
-          {suggestions.map((name) => {
+          {seedChips.map((name) => {
             const isActive = tags.some((t) => t.name === name);
             return (
               <button
                 key={name}
                 type="button"
                 aria-label={`${name} を${isActive ? "外す" : "追加"}`}
-                onClick={() => onSuggestion?.(axis, name)}
+                onClick={() => onSeedChipToggle?.(axis, name)}
                 className={`cursor-pointer rounded-full border px-2 py-0.5 font-mono text-[11px] ${
                   isActive ? "border-accent bg-s3 text-fg" : "border-line text-muted hover:bg-s2"
                 }`}
@@ -141,6 +144,7 @@ export function SlotSection({
           ))}
         </ul>
       )}
+      {suggestRow}
     </section>
   );
 }
