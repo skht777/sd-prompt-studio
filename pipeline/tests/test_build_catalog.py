@@ -1270,3 +1270,28 @@ def test_共起fixtureの列数過多もエラーにする(db_with_tags, tmp_pat
 
     with pytest.raises(ValueError, match="列数が不正"):
         build_catalog.import_cooccurrence_fixtures(db_with_tags, bad)
+
+
+def test_check_scaleは共起をcooc_expected時のみ検査する(db_with_tags):
+    # cooccurrence は 0 行のまま
+    errs = build_catalog.check_scale(db_with_tags, False, cooc_expected=True)
+    assert any("cooccurrence" in e for e in errs)
+
+    errs2 = build_catalog.check_scale(db_with_tags, False)
+    assert not any("cooccurrence" in e for e in errs2)
+
+
+def test_miniビルドは共起がfixturesから投入されmetaに記録される(tmp_path):
+    out = tmp_path / "mini.sqlite"
+    errors = build_catalog.build(
+        out, mini=True, stats_db=None, cache_dir=tmp_path, offline=True
+    )
+
+    assert errors == []
+    conn = sqlite3.connect(out)
+    n = conn.execute("SELECT COUNT(*) FROM cooccurrence").fetchone()[0]
+    assert n == 14
+    assert conn.execute(
+        "SELECT value FROM meta WHERE key = 'count_cooccurrence'"
+    ).fetchone() == (str(n),)
+    conn.close()

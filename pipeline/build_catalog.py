@@ -725,16 +725,25 @@ SCALE_FLOORS = {
     "tag_group_members": 500,
 }
 AXIS_FLOOR = 3_000  # axis 付きタグ数(--stats-db 指定時のみ検査)
+COOC_FLOOR = 100_000  # 本番の共起ペア下限(設計時実測は数十万オーダーの保守的下限。m4-design §1)
 
 
 def _count(conn: sqlite3.Connection, table: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608 - table 名は内部定数のみ
 
 
-def check_scale(conn: sqlite3.Connection, mini: bool, *, axis_expected: bool = False) -> list[str]:
+def check_scale(
+    conn: sqlite3.Connection,
+    mini: bool,
+    *,
+    axis_expected: bool = False,
+    cooc_expected: bool = False,
+) -> list[str]:
     """規模検証。mini は「空でない」ことのみ、本番は下限閾値を確認する。
 
     axis_expected=True(--stats-db 指定時)のみ axis 付きタグ数の下限も検査する。
+    cooc_expected=True(mini の fixtures 投入時・--stats-db での共起計算時)のみ
+    cooccurrence の下限も検査する(無条件に検査すると縮退ビルドが壊れる — m4-design §1)。
     """
     errors: list[str] = []
     for table, floor in SCALE_FLOORS.items():
@@ -746,6 +755,11 @@ def check_scale(conn: sqlite3.Connection, mini: bool, *, axis_expected: bool = F
         n_axis = conn.execute("SELECT COUNT(*) FROM tags WHERE axis IS NOT NULL").fetchone()[0]
         if n_axis < AXIS_FLOOR:
             errors.append(f"axis付きタグ: {n_axis} 件(下限 {AXIS_FLOOR})")
+    if cooc_expected:
+        n_cooc = _count(conn, "cooccurrence")
+        minimum = 1 if mini else COOC_FLOOR
+        if n_cooc < minimum:
+            errors.append(f"cooccurrence: {n_cooc} 件(下限 {minimum})")
     return errors
 
 
@@ -758,6 +772,7 @@ def write_build_meta(conn: sqlite3.Connection, mini: bool) -> None:
         ("count_translations", str(_count(conn, "translations"))),
         ("count_tag_groups", str(_count(conn, "tag_groups"))),
         ("count_tag_group_members", str(_count(conn, "tag_group_members"))),
+        ("count_cooccurrence", str(_count(conn, "cooccurrence"))),
     ]
     conn.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", rows)
     conn.commit()
@@ -799,6 +814,11 @@ def build(
         import_tags(conn, sources["danbooru"])
         import_translations(conn, sources["manual_jp"], sources["machine_jp"])
         import_axis(conn, stats_db=stats_db, axis_csv=axis_csv)
+        # 第2段: 共起(m4-design §1)。mini は fixtures から充填する(stats 経路は Task 3)
+        cooc_expected = False
+        if mini:
+            import_cooccurrence_fixtures(conn, FIXTURES_DIR / "cooccurrence.csv")
+            cooc_expected = True
         # タググループ(spec-tag-discovery §4)。mini は fixtures のキャッシュのみ使う。
         # 本番分岐は slug をキャッシュパス・URL に使う前に _validate_group_seeds で検証し、
         # 不正 slug が resolve_wiki_pages(パス連結)・import_groups へ流れないようにする
@@ -820,7 +840,7 @@ def build(
         # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
         seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)
         errors = group_errors + seed_errors + check_scale(
-            conn, mini, axis_expected=stats_db is not None
+            conn, mini, axis_expected=stats_db is not None, cooc_expected=cooc_expected
         )
         if not errors:
             write_build_meta(conn, mini)
