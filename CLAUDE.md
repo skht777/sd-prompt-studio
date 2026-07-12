@@ -14,10 +14,13 @@ expression-overload/expression-incoherent の2本追加。M3b: 画風デザイ�
 バッジ・年代/メディアタグ・重みブレンド、LoRA 最小形(user.sqlite v2 移行・別レーン lora_suffix・
 lora-overload 警告)、バジェットバー(per_tag.axis によるスロット別色分け))、**M3.5 完了**(タグ
 ディスカバリー: wiki タググループ階層の catalog 取り込み・ブラウズモード・タグ詳細ポップオーバーの
-横歩き・スロット導線)。
-次は M4(共起サジェスト・レシピ保存/エクスポート・e2e 整備)——
-**着手前にドッグフーディングで優先度を見直すチェックポイントを挟む**(実運用で使ってみてから
-M4 のスコープ・優先順位を再確認する)。まず docs/ の仕様書を読むこと:
+横歩き・スロット導線)、**開始体験(シーンの種)完了**(M4 前チェックポイントの成果。blank canvas
+対策: 空きシーン6軸への部分レシピ 9 種を 1 クリック投入するスタートパネル(挿入型/縮退バー/Undo
+トースト)+補助導線+空状態案内。seeds/starters + GET /api/starters + validate_seeds 突合。
+spec: `docs/superpowers/specs/2026-07-12-scene-starters-design.md`)。
+次は M4(M4a: 共起サジェスト / M4b: エクスポート+e2e)——
+**着手前に種のドッグフーディング**(spec-starters §8 の体感チェックリスト)で使用感を確認してから
+M4a に進む。まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
 - `docs/spec-architecture.md` — 技術構成(Rust axum + React、pipeline、スキーマ、マイルストーン)
