@@ -49,7 +49,10 @@ GET  /api/seeds/styles                      # 画風辞書(media/year/artist_ban
 POST /api/compose                           # スロット構造 → {prompt, negative, warnings[],
                                             #   tokens: {total, per_tag[], chunks[]}, lora_suffix}  (75トークンルール §2.4)
 CRUD /api/recipes                           # レシピ保存・一覧・複製(loras 同梱)
-GET  /api/recipes/:id/export?format=text|wildcard|json
+POST /api/export                            # ボード直接エクスポート。リクエスト `{model, slots, loras?,
+                                            #   format: "text"|"wildcard"|"json", name?, exported_at?}` →
+                                            #   レスポンス `{files: {<filename>: <content>}, notes: [string]}`(zip 依存なし。
+                                            #   複数ファイルはフロントで個別保存)。不明 model は 400 unknown-model
 POST /api/decompose                         # プロンプト文字列 → スロット構造(逆分解)
 CRUD /api/loras                             # LoRA 登録(user.sqlite v2。compose の loras[] 入力元)
 ```
