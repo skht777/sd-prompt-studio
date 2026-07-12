@@ -51,6 +51,50 @@ function stubApi() {
       if (url.includes("/api/starters")) {
         return json([]);
       }
+      if (url.includes("/api/suggest")) {
+        // ✨展開テストのため 4 件(通常表示 3 件との差分を観測できる数)
+        return json([
+          {
+            name: "school uniform",
+            ja: null,
+            ja_source: null,
+            post_count: 832265,
+            pmi: 4.2,
+            count: 800,
+            matched: 1,
+          },
+          {
+            name: "serafuku",
+            ja: null,
+            ja_source: null,
+            post_count: 300000,
+            pmi: 3.9,
+            count: 150,
+            matched: 1,
+          },
+          {
+            name: "pleated skirt",
+            ja: null,
+            ja_source: null,
+            post_count: 650000,
+            pmi: 4.8,
+            count: 700,
+            matched: 1,
+          },
+          {
+            name: "apron",
+            ja: null,
+            ja_source: null,
+            post_count: 200000,
+            pmi: 2.0,
+            count: 90,
+            matched: 1,
+          },
+        ]);
+      }
+      if (url.includes("/api/seeds/expressions")) {
+        return json({ presets: [], groups: [], links: [], guards: { max_tags: 5 } });
+      }
       return json({});
     }),
   );
@@ -238,5 +282,47 @@ describe("SlotBoard", () => {
       await screen.findByRole("button", { name: "school uniform の重みを編集" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+  });
+
+  it("タグを置くとサジェスト対象軸に候補行が出て採用できる", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), location: [{ name: "classroom" }] },
+    });
+    renderBoard();
+
+    const row = await screen.findByTestId("suggest-row-attire", undefined, { timeout: 3000 });
+    fireEvent.click(
+      within(row).getByRole("button", { name: "school uniform をサジェストから追加" }),
+    );
+    expect(useSlotStore.getState().slots.attire.map((t) => t.name)).toEqual(["school uniform"]);
+  });
+
+  it("空ボードではサジェスト行を出さない", async () => {
+    renderBoard();
+    await screen.findByTestId("slot-quality");
+    expect(screen.queryByTestId("suggest-row-attire")).toBeNull();
+  });
+
+  it("subjectとratingの見出しに✨サジェストは出ない", async () => {
+    renderBoard();
+    const subject = within(await screen.findByTestId("slot-subject"));
+    expect(subject.queryByRole("button", { name: /サジェストを展開/u })).toBeNull();
+    const attire = within(screen.getByTestId("slot-attire"));
+    expect(attire.getByRole("button", { name: "服装 のサジェストを展開" })).toBeInTheDocument();
+  });
+
+  it("✨クリックで展開し再クリックで3件に戻る", async () => {
+    useSlotStore.setState({
+      slots: { ...emptySlots(), location: [{ name: "classroom" }] },
+    });
+    renderBoard();
+    const row = await screen.findByTestId("suggest-row-attire", undefined, { timeout: 3000 });
+    expect(within(row).getAllByRole("button")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "服装 のサジェストを展開" }));
+    expect(within(row).getAllByRole("button")).toHaveLength(4);
+
+    fireEvent.click(screen.getByRole("button", { name: "服装 のサジェストを展開" }));
+    expect(within(row).getAllByRole("button")).toHaveLength(3);
   });
 });

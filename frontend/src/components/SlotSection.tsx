@@ -16,6 +16,8 @@ interface SlotSectionProps {
   onSeedChipToggle?: (axis: SlotAxis, name: string) => void;
   /** 見出し右端の追加導線(M3a: expression 軸の表情デザイナー起動ボタン等) */
   headerAction?: ReactNode;
+  /** スロット直下の共起サジェスト行(M4a。SlotBoard が SuggestRow を渡す) */
+  suggestRow?: ReactNode;
 }
 
 export function SlotSection({
@@ -27,6 +29,7 @@ export function SlotSection({
   seedChips,
   onSeedChipToggle,
   headerAction,
+  suggestRow,
 }: SlotSectionProps) {
   const [openWeight, setOpenWeight] = useState<string | null>(null);
   const [openInfo, setOpenInfo] = useState<string | null>(null);
@@ -141,6 +144,7 @@ export function SlotSection({
           ))}
         </ul>
       )}
+      {suggestRow}
     </section>
   );
 }
