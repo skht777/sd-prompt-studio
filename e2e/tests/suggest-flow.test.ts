@@ -12,10 +12,10 @@ test("タグ投入でサジェスト行が湧き採用でスロットと直列�
   await expect(page.getByTestId("starter-panel")).toBeVisible();
   await expect(page.locator('[data-testid^="suggest-row-"]')).toHaveCount(0);
 
-  // 検索から classroom を投入。カタログ結果は左カラムの complementary
-  // (aside)に閉じているので、そこへ絞ってから絞り込む。絞らないと
-  // シーンの種カード(quiet-afterschool 等)のタグ内訳テキストにも "classroom"
-  // が含まれ、アクセシブルネーム一致で誤って種カードを踏んでしまう
+  // 検索から classroom を投入。aside(complementary)は TagCatalog と PreviewPane の
+  // 2 つあるが、この時点ではボードが空で PreviewPane はボタンを描画しないため、
+  // .first() は DOM 順で先の TagCatalog 側に一意に解決される
+  // (種カードは aside を使わないため干渉しない)
   await page.getByPlaceholder("タグを検索(日本語可)").fill("classroom");
   await page
     .getByRole("complementary")
