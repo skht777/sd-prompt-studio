@@ -5,29 +5,9 @@ import { modelPresetsOptions } from "../hooks/api/presets";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useSlotStore } from "../stores/slotStore";
 import { useUiStore } from "../stores/uiStore";
+import { type CopyState, copyLabel, copyText } from "../utils/clipboard";
 import { BudgetBar } from "./BudgetBar";
 import { WarningList } from "./WarningList";
-
-type CopyState = "idle" | "copied" | "failed";
-
-// クリップボード未対応(非セキュアコンテキスト)や許可拒否でも例外を漏らさない
-async function copy(text: string, set: (s: CopyState) => void) {
-  try {
-    await navigator.clipboard.writeText(text);
-    set("copied");
-  } catch {
-    set("failed");
-  }
-  setTimeout(() => set("idle"), 2000);
-}
-
-function copyLabel(state: CopyState) {
-  return state === "copied"
-    ? "コピーしました"
-    : state === "failed"
-      ? "コピーできませんでした"
-      : "コピー";
-}
 
 // プレビューペイン: ポジ/ネガの直列化・X/75・コピー・推奨パラメータ(M2 設計 §4)
 // スロット変更は 300ms debounce してから compose API を呼ぶ(結果をローカルで再計算しない)
@@ -107,7 +87,7 @@ export function PreviewPane() {
         <h2 className="text-xs font-bold text-muted">ポジティブ</h2>
         <button
           type="button"
-          onClick={() => copy(prompt, setPositiveCopy)}
+          onClick={() => copyText(prompt, setPositiveCopy)}
           disabled={prompt === "" || isStale}
           className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2 disabled:cursor-default disabled:opacity-30"
         >
@@ -136,7 +116,7 @@ export function PreviewPane() {
         <button
           type="button"
           aria-label="ネガティブをコピー"
-          onClick={() => copy(negative, setNegativeCopy)}
+          onClick={() => copyText(negative, setNegativeCopy)}
           disabled={negative === "" || isStale}
           className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2 disabled:cursor-default disabled:opacity-30"
         >
@@ -156,7 +136,9 @@ export function PreviewPane() {
             <button
               type="button"
               aria-label="LoRA 込みでコピー"
-              onClick={() => copy([prompt, loraSuffix].filter(Boolean).join(" "), setPositiveCopy)}
+              onClick={() =>
+                copyText([prompt, loraSuffix].filter(Boolean).join(" "), setPositiveCopy)
+              }
               disabled={isStale}
               className="cursor-pointer rounded border border-line px-2 py-0.5 text-xs text-muted hover:bg-s2 disabled:cursor-default disabled:opacity-30"
             >
