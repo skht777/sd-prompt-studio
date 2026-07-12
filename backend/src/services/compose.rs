@@ -95,20 +95,26 @@ pub struct CanonicalBoard {
     pub quality: Vec<String>,
 }
 
+/// 直列化のコンテンツ軸順(`slot_order` の quality 除く + other 末尾)。
+/// canonicalize と export(wildcard テンプレ)が共有する唯一の軸順定義
+#[must_use]
+pub fn content_axis_order(preset: &ModelPreset) -> Vec<&str> {
+    preset
+        .slot_order
+        .iter()
+        .map(String::as_str)
+        .filter(|s| *s != "quality")
+        .chain(std::iter::once("other"))
+        .collect()
+}
+
 /// スロット構造を正準化する: エイリアス正準化 → スロット横断の重複除去(先勝ち)→
 /// プリセット品質タグと重複するユーザータグの除外。除外タグも included=false で保持する
 pub fn canonicalize<S: BuildHasher>(
     slots: &HashMap<String, Vec<SlotTagIn>, S>,
     ctx: &ComposeContext<'_>,
 ) -> Result<CanonicalBoard, ComposeError> {
-    let positive_order: Vec<&str> = ctx
-        .preset
-        .slot_order
-        .iter()
-        .map(String::as_str)
-        .filter(|s| *s != "quality")
-        .chain(std::iter::once("other"))
-        .collect();
+    let positive_order: Vec<&str> = content_axis_order(ctx.preset);
 
     // 受理するキー = 直列化対象 + negative(quality はプリセット専任のため未知扱い)
     let mut unknown: Vec<&String> = slots
