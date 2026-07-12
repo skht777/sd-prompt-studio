@@ -17,10 +17,14 @@ lora-overload 警告)、バジェットバー(per_tag.axis によるスロット
 横歩き・スロット導線)、**開始体験(シーンの種)完了**(M4 前チェックポイントの成果。blank canvas
 対策: 空きシーン6軸への部分レシピ 9 種を 1 クリック投入するスタートパネル(挿入型/縮退バー/Undo
 トースト)+補助導線+空状態案内。seeds/starters + GET /api/starters + validate_seeds 突合。
-spec: `docs/superpowers/specs/2026-07-12-scene-starters-design.md`)。
-次は M4(M4a: 共起サジェスト / M4b: エクスポート+e2e)——
-**着手前に種のドッグフーディング**(spec-starters §8 の体感チェックリスト)で使用感を確認してから
-M4a に進む。まず docs/ の仕様書を読むこと:
+spec: `docs/superpowers/specs/2026-07-12-scene-starters-design.md`)、**M4a 完了**(共起サジェスト:
+pipeline 第2段 — stats DB からの共起事前計算(count/PMI・axis_b 別 top-K・両方向格納・meta 記録・
+上流アクセスの read-only 統一)+ mini fixture 経路。GET /api/suggest(一致数→PMI→count、
+SUGGEST_AXES 9 軸、エイリアス正準化、縮退)。スロット直下のサジェスト行(点線チップ+PMI/連動ラベル・
+✨で 10 件展開・300ms debounce 一元化)。spec: `docs/superpowers/specs/2026-07-08-m4-design.md`
+§1〜§4(2026-07-13 見直し確定版))。
+次は M4b(エクスポート 3 形式(text/wildcard/json)+ e2e 主要フロー網羅 — 同 spec §5〜§7)。
+まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
 - `docs/spec-architecture.md` — 技術構成(Rust axum + React、pipeline、スキーマ、マイルストーン)
