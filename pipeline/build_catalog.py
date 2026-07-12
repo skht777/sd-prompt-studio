@@ -20,6 +20,7 @@ import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import yaml
 
@@ -30,6 +31,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCHEMA_PATH = SCRIPT_DIR / "catalog_schema.sql"
 FIXTURES_DIR = SCRIPT_DIR / "fixtures"
 SEEDS_DIR = SCRIPT_DIR.parent / "seeds"
+
+
+def _ro_uri(path: Path) -> str:
+    """SQLite の read-only URI。?, #, % を含むパスも安全に percent-encode する。"""
+    return f"file:{quote(str(path.resolve()), safe='/')}?mode=ro"
 
 
 def init_db(conn: sqlite3.Connection) -> None:
@@ -199,7 +205,7 @@ def import_axis(
     """9軸分類を tags.axis に付与する。
 
     - axis_csv(mini 用): tag_canon,axis の2列 CSV
-    - stats_db: axis_map(tag_canon, axis, …)を ATTACH して UPDATE
+    - stats_db: axis_map(tag_canon, axis, …)を read-only 接続で読んで UPDATE
     - どちらも無い場合は警告のみ(公開ソースだけの縮退ビルド)
     """
     if axis_csv is not None:
@@ -209,16 +215,15 @@ def import_axis(
     elif stats_db is not None:
         if not stats_db.exists():
             raise FileNotFoundError(f"stats-db がありません: {stats_db}")
-        conn.execute("ATTACH DATABASE ? AS stats", (str(stats_db),))
+        # 上流 DB は read-only で開く(ATTACH だと接続全体に書き込み権限が残るため別接続方式)
+        src = sqlite3.connect(_ro_uri(stats_db), uri=True)
         try:
-            conn.execute(
-                "UPDATE tags SET axis = ("
-                "  SELECT axis FROM stats.axis_map WHERE tag_canon = tags.name"
-                ") WHERE name IN (SELECT tag_canon FROM stats.axis_map)"
-            )
-            conn.commit()
+            pairs = [
+                (axis, tag) for tag, axis in src.execute("SELECT tag_canon, axis FROM axis_map")
+            ]
         finally:
-            conn.execute("DETACH DATABASE stats")
+            src.close()
+        conn.executemany("UPDATE tags SET axis = ? WHERE name = ?", pairs)
     else:
         print("警告: --stats-db 未指定のため axis なしの縮退ビルドです", file=sys.stderr)
         return 0

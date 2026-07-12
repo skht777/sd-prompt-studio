@@ -201,7 +201,7 @@ def test_axisはCSVから付与できる(db_with_tags):
     ).fetchone() == (None,)
 
 
-def test_axisはstats_dbのaxis_mapからATTACHで付与できる(db_with_tags, tmp_path):
+def test_axisはstats_dbのaxis_mapからread_onlyで付与できる(db_with_tags, tmp_path):
     stats = tmp_path / "stats.db"
     s = sqlite3.connect(stats)
     s.execute("CREATE TABLE axis_map(tag_canon TEXT PRIMARY KEY, axis TEXT)")
@@ -227,17 +227,13 @@ def test_axis入力なしは警告して0件(db_with_tags, capsys):
     assert "縮退ビルド" in capsys.readouterr().err
 
 
-def test_axis取り込みが失敗してもstatsはデタッチされる(db_with_tags, tmp_path):
-    # axis_map テーブルを持たない DB → UPDATE は失敗するが、DETACH は必ず実行される
+def test_axis_mapの無いstats_dbは明確なエラー(db_with_tags, tmp_path):
+    # axis_map テーブルを持たない DB → SELECT は失敗する
     broken = tmp_path / "broken.db"
     sqlite3.connect(broken).close()
 
     with pytest.raises(sqlite3.OperationalError):
         build_catalog.import_axis(db_with_tags, stats_db=broken, axis_csv=None)
-
-    # デタッチ済みであれば同名の ATTACH が成功する
-    db_with_tags.execute("ATTACH DATABASE ':memory:' AS stats")
-    db_with_tags.execute("DETACH DATABASE stats")
 
 
 def test_存在しないstats_dbは明確なエラーで空ファイルを作らない(db_with_tags, tmp_path):
