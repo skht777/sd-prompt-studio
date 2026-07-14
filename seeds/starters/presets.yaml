@@ -90,3 +90,175 @@ starters:
       location: [ruins]
       activity: [fighting stance]
       framing: [wide shot]
+
+  # --- M5 拡充分(窓 4〜9)。既存 9 種の後に追加 ---
+  - id: library-quiet
+    label: "図書室のしずけさ"
+    icon: "📚"
+    cluster: indoor-calm
+    slots:
+      subject: [1girl, solo]
+      location: [bookshelf]
+      time_weather: [sunlight]
+      activity: [sitting, holding book]
+  - id: city-dusk-walk
+    label: "夕暮れの街を歩く"
+    icon: "🌆"
+    cluster: outdoor-motion
+    slots:
+      subject: [1girl, solo]
+      location: [street]
+      time_weather: [sunset]
+      activity: [walking]
+      framing: [from behind]
+  - id: window-portrait
+    label: "窓辺のポートレート"
+    icon: "🪟"
+    cluster: portrait
+    slots:
+      subject: [1girl, solo]
+      framing: [portrait]
+      activity: [looking at viewer]
+      expression: [light smile]
+      time_weather: [sunlight]
+  - id: garden-tea
+    label: "庭園のティータイム"
+    icon: "🫖"
+    cluster: outdoor-calm
+    slots:
+      subject: [1girl, solo]
+      location: [cherry blossoms]
+      time_weather: [day]
+      activity: [sitting, holding cup]
+  - id: rooftop-wind
+    label: "屋上の風"
+    icon: "🍃"
+    cluster: outdoor-motion
+    slots:
+      subject: [1girl, solo]
+      location: [building]
+      time_weather: [wind, blue sky]
+      framing: [upper body]
+  - id: night-alley
+    label: "夜の路地裏"
+    icon: "🌃"
+    cluster: outdoor-night
+    slots:
+      subject: [1girl, solo]
+      location: [outdoors]
+      time_weather: [night]
+      framing: [from side]
+      expression: [looking away]
+  - id: shrine-visit
+    label: "神社への参拝"
+    icon: "⛩️"
+    cluster: outdoor-calm
+    slots:
+      subject: [1girl, solo]
+      location: [torii]
+      time_weather: [day]
+      activity: [standing]
+  - id: stage-dance
+    label: "ステージで踊る"
+    icon: "🎤"
+    cluster: action
+    slots:
+      subject: [1girl, solo]
+      location: [curtains]
+      activity: [dancing]
+      framing: [backlighting, full body]
+  - id: morning-bedroom
+    label: "まどろみの朝"
+    icon: "🌅"
+    cluster: intimate
+    slots:
+      subject: [1girl, solo]
+      location: [bedroom]
+      time_weather: [sunlight]
+      activity: [lying]
+      expression: [sleepy]
+  - id: rainy-window
+    label: "雨の日の窓辺"
+    icon: "☔"
+    cluster: indoor-calm
+    slots:
+      subject: [1girl, solo]
+      location: [window]
+      time_weather: [rain]
+      framing: [upper body]
+      expression: [looking away]
+  - id: sunset-beach-run
+    label: "夕日の浜辺を駆ける"
+    icon: "🌊"
+    cluster: outdoor-motion
+    slots:
+      subject: [1girl, solo]
+      location: [beach]
+      time_weather: [sunset]
+      activity: [running]
+      framing: [from side]
+  - id: kitchen-cooking
+    label: "キッチンに立つ"
+    icon: "🍳"
+    cluster: daily
+    slots:
+      subject: [1girl, solo]
+      location: [table]
+      time_weather: [day]
+      activity: [cooking]
+  - id: snow-walk
+    label: "雪の道をゆく"
+    icon: "❄️"
+    cluster: outdoor-motion
+    slots:
+      subject: [1girl, solo]
+      location: [street]
+      time_weather: [snowing]
+      activity: [walking]
+  - id: fireworks-view
+    label: "花火を見上げる"
+    icon: "🎆"
+    cluster: outdoor-night
+    slots:
+      subject: [1girl, solo]
+      location: [bridge]
+      time_weather: [night sky]
+      framing: [from behind]
+  - id: study-focus
+    label: "真剣な自習時間"
+    icon: "✏️"
+    cluster: indoor-calm
+    slots:
+      subject: [1girl, solo]
+      location: [classroom]
+      time_weather: [day]
+      activity: [sitting]
+      expression: [serious]
+  - id: flower-field-nap
+    label: "花畑でうたたね"
+    icon: "🌼"
+    cluster: outdoor-calm
+    slots:
+      subject: [1girl, solo]
+      location: [flower]
+      time_weather: [day]
+      activity: [lying]
+      expression: [light smile]
+  - id: pool-summer
+    label: "真夏のプール"
+    icon: "🏊"
+    cluster: outdoor-bright
+    slots:
+      subject: [1girl, solo]
+      location: [pool]
+      time_weather: [day]
+      framing: [full body]
+  - id: confession-blush
+    label: "告白のドキドキ"
+    icon: "💌"
+    cluster: portrait
+    slots:
+      subject: [1girl, solo]
+      expression: [embarrassed, blush]
+      framing: [upper body]
+      location: [classroom]

@@ -95,9 +95,9 @@ mod tests {
     }
 
     #[test]
-    fn 実seedsから9件の種を読み込める() {
+    fn 実seedsから27件の種を読み込める() {
         let seeds = StarterSeeds::load(&real_seeds_dir()).unwrap();
-        assert_eq!(seeds.all().len(), 9);
+        assert_eq!(seeds.all().len(), 27);
         let first = &seeds.all()[0];
         assert_eq!(first.id, "quiet-afterschool");
         assert_eq!(first.slots["subject"], vec!["1girl", "solo"]);

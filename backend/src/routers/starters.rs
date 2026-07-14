@@ -115,7 +115,7 @@ mod tests {
         let (status, body) = get_starters().await;
         assert_eq!(status, StatusCode::OK);
         let list = body.as_array().unwrap();
-        assert_eq!(list.len(), 9);
+        assert_eq!(list.len(), 27);
         let first = &list[0];
         assert_eq!(first["id"], "quiet-afterschool");
         assert_eq!(first["cluster"], "indoor-calm");
