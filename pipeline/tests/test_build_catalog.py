@@ -537,6 +537,61 @@ def prod_like_seeds_root(tmp_path):
     return seeds_root
 
 
+def test_defaultsの低頻度タグは警告になりビルドは失敗しない(db_with_tags, tmp_path):
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, axis, post_count) VALUES('rare tag', 0, 'framing', 120)"
+    )
+    db_with_tags.commit()
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: アングル\n    tags: [from above, rare_tag]\n",
+    )
+
+    warnings = build_catalog.collect_seed_warnings(db_with_tags, tmp_path)
+
+    assert len(warnings) == 1
+    assert "rare_tag" in warnings[0] and "120" in warnings[0]
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_templatesの低頻度タグは警告になる(db_with_tags, tmp_path):
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, axis, post_count) VALUES('rare tag', 0, 'framing', 120)"
+    )
+    db_with_tags.commit()
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: t\ndescription: d\ntarget_preset: p\nslots:\n  framing: [rare_tag]\n",
+    )
+
+    warnings = build_catalog.collect_seed_warnings(db_with_tags, tmp_path)
+
+    assert any("rare_tag" in w for w in warnings)
+
+
+def test_startersは5000未満のタグが警告になる(db_with_tags, tmp_path):
+    # street は fixtures で post 5337(警告なし)、walking は 22523(警告なし)、
+    # wide_shot は 7050(警告なし)。5000 未満の例として seductive_smile=5968 は超えるため
+    # 一時タグを使う
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, axis, post_count) VALUES('rare loc', 0, 'location', 1454)"
+    )
+    db_with_tags.commit()
+    _write_seed(
+        tmp_path / "starters",
+        "presets.yaml",
+        "starters:\n  - id: x\n    label: t\n    icon: i\n    cluster: c\n"
+        "    slots:\n      subject: [1girl, solo]\n      location: [rare_loc]\n"
+        "      activity: [walking]\n",
+    )
+
+    warnings = build_catalog.collect_seed_warnings(db_with_tags, tmp_path)
+
+    assert any("rare_loc" in w and "5000" in w for w in warnings)
+
+
 def _populate_wiki_cache(cache_dir: Path) -> None:
     """fixtures/wiki_groups/*.json を cache_dir/wiki_groups へ複製する。"""
     wiki_dir = cache_dir / "wiki_groups"

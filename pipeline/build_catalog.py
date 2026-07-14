@@ -571,6 +571,55 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
     return errors
 
 
+DEFAULTS_MIN_POST = 500     # 定番辞書・テンプレの post 数下限の目安(M5 設計 §2。警告のみ)
+STARTERS_MIN_POST = 5000    # スターターの post 数下限の目安(starters spec §6。警告のみ)
+
+
+def _low_post_warnings(counts, prefix: str, tags, minimum: int) -> list[str]:
+    """タグ列のうち post 数が下限目安を下回るものを警告文字列にする。"""
+    warnings = []
+    for tag in tags:
+        name = normalize_tag_name(tag)
+        count = counts.get(name)
+        if count is not None and count < minimum:
+            warnings.append(f"{prefix}: {tag} の post 数が目安未満({count} < {minimum})")
+    return warnings
+
+
+def collect_seed_warnings(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
+    """seeds の非致命的な品質警告を集める(defaults/templates は 500、starters は 5,000)。"""
+    warnings: list[str] = []
+    counts = {r[0]: r[1] for r in conn.execute("SELECT name, post_count FROM tags")}
+    for sub, minimum in (("defaults", DEFAULTS_MIN_POST), ("templates", DEFAULTS_MIN_POST)):
+        sub_dir = seeds_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        for yf in sorted(sub_dir.glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8"))
+            if sub == "defaults":
+                tags = _iter_declared_tags(data)
+            else:
+                slots = data.get("slots") if isinstance(data, dict) else None
+                tags = [
+                    t
+                    for v in (slots.values() if isinstance(slots, dict) else [])
+                    if isinstance(v, list)
+                    for t in v
+                    if isinstance(t, str)
+                ]
+            warnings += _low_post_warnings(counts, f"{sub}/{yf.name}", tags, minimum)
+    starters_yaml = seeds_dir / "starters" / "presets.yaml"
+    if starters_yaml.exists():
+        data = yaml.safe_load(starters_yaml.read_text(encoding="utf-8"))
+        for starter in (data or {}).get("starters") or []:
+            for tags in (starter.get("slots") or {}).values():
+                if isinstance(tags, list):
+                    warnings += _low_post_warnings(
+                        counts, "starters/presets.yaml", tags, STARTERS_MIN_POST
+                    )
+    return warnings
+
+
 # シーンの種が触ってよい 6 軸(starters spec §1 の不変条件)
 STARTER_AXES = ("subject", "expression", "activity", "framing", "location", "time_weather")
 
@@ -1073,6 +1122,9 @@ def build(
         build_search_index(conn)
         # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
         seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)
+        if not mini:
+            for w in collect_seed_warnings(conn, SEEDS_DIR):
+                print(f"警告: {w}", file=sys.stderr)
         errors = group_errors + seed_errors + check_scale(
             conn, mini, axis_expected=stats_db is not None, cooc_expected=cooc_expected
         )
