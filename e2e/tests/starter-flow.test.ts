@@ -20,8 +20,13 @@ test("空ボードで種を適用しUndoで戻せる", async ({ page }) => {
   });
 
   // Undo で適用分が消え、空ボードに戻ってパネルが再表示される
+  // 削除検証は「実際に選択中のタグ」のみを見る(M5 の空スロット定番縮退で
+  // location のサジェスト行に「+ classroom 定番」チップが残るため、
+  // toContainText によるテキスト全体一致では衝突する — これは spec 上意図された挙動)
   await page.getByTestId("starter-undo-toast").getByRole("button", { name: "元に戻す" }).click();
-  await expect(page.getByTestId("slot-location")).not.toContainText("classroom");
+  await expect(
+    page.getByTestId("slot-location").getByRole("button", { name: "classroom の重みを編集" }),
+  ).toHaveCount(0);
   await expect(page.getByTestId("starter-panel")).toBeVisible();
 });
 
