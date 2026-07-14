@@ -55,6 +55,11 @@ function stubApi() {
       if (url.includes("/api/starters")) {
         return jsonResponse([]);
       }
+      // SuggestRow/GroupBrowser(SlotBoard・TagCatalog 常設)向け: 定番縮退・ピン留めの
+      // 表示自体はこの統合テストでは検証対象外のため空配列で縮退させる
+      if (url.includes("/api/defaults")) {
+        return jsonResponse([]);
+      }
       return jsonResponse({ status: "ok", version: "0.1.0" });
     }),
   );
