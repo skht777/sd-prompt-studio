@@ -15,6 +15,7 @@ pub mod starters;
 pub mod styles;
 pub mod suggest;
 pub mod tag_text;
+pub mod templates;
 pub mod tokens;
 pub mod user_db;
 pub mod validate;
