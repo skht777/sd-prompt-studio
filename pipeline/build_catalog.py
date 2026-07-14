@@ -547,12 +547,12 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
             if not isinstance(data, dict):
                 continue
             tid = data.get("id")
-            if tid:
+            if tid and isinstance(tid, str):
                 if tid in seen_template_ids:
                     errors.append(f"templates/{tf.name}: id が重複: {tid}")
                 seen_template_ids.add(tid)
             target = data.get("target_preset")
-            if target and target not in preset_ids:
+            if target and isinstance(target, str) and target not in preset_ids:
                 errors.append(f"templates/{tf.name}: 存在しないプリセット: {target}")
             slots = data.get("slots")
             for axis, tags in (slots.items() if isinstance(slots, dict) else []):
@@ -628,7 +628,7 @@ def _validate_starter_seeds(data) -> list[str]:
 def _validate_template_seeds(data, file_name: str) -> list[str]:
     """templates seeds の構造検証(DB 非依存の純関数)。
     - トップレベルが dict でない等の型不正は例外にせずエラー文字列で返す
-    - id / label / description / target_preset が非空であること
+    - id / label / description / target_preset が非空の文字列であること
     - slots が非空 dict で、キーは TEMPLATE_AXES のみ・値は非空文字列タグの非空リスト
     """
     errors: list[str] = []
@@ -636,8 +636,11 @@ def _validate_template_seeds(data, file_name: str) -> list[str]:
     if not isinstance(data, dict):
         return [f"{prefix}: トップレベルは辞書であること"]
     for key in ("id", "label", "description", "target_preset"):
-        if not data.get(key):
+        value = data.get(key)
+        if not value:
             errors.append(f"{prefix}: {key} がありません")
+        elif not isinstance(value, str):
+            errors.append(f"{prefix}: {key} は文字列であること")
     slots = data.get("slots")
     if not isinstance(slots, dict) or not slots:
         errors.append(f"{prefix}: slots が空か辞書ではありません")

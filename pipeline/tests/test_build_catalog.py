@@ -1600,6 +1600,27 @@ def test_templates検証はファイル横断のid重複を検出する(db_with_
     assert any("id が重複" in e for e in errors)
 
 
+def test_templates検証はidやtarget_presetが文字列でない場合をエラーにする(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "bad-id-list.yaml",
+        "id: [a, b]\nlabel: t\ndescription: d\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girl]\n",
+    )
+    _write_seed(
+        tmp_path / "templates",
+        "bad-preset-list.yaml",
+        "id: sample\nlabel: t\ndescription: d\ntarget_preset: [a, b]\n"
+        "slots:\n  subject: [1girl]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)  # 例外が飛ばないこと
+
+    assert any("id" in e and "文字列" in e for e in errors)
+    assert any("target_preset" in e and "文字列" in e for e in errors)
+
+
 def test_starters検証はエイリアス表記をエラーにする(db_with_tags, tmp_path):
     _write_seed(tmp_path / "slots", "subject.yaml", "tags: [1girl, solo]\n")
     _write_seed(
