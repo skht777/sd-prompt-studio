@@ -1,0 +1,15 @@
+axis: appearance
+groups:
+  - label: "髪(長さ・形)"
+    tags: [long hair, short hair, medium hair, very long hair, ponytail, twintails,
+           braid, bob cut, single hair bun, ahoge, wavy hair, messy hair]
+  - label: "前髪"
+    tags: [blunt bangs, swept bangs, parted bangs, hair between eyes, sidelocks]
+  - label: "髪色"
+    tags: [black hair, brown hair, blonde hair, grey hair, white hair, red hair,
+           pink hair, blue hair, purple hair, green hair, gradient hair, multicolored hair]
+  - label: "目"
+    tags: [blue eyes, red eyes, green eyes, brown eyes, purple eyes, yellow eyes,
+           heterochromia, sparkling eyes, half-closed eyes, closed eyes]
+  - label: "肌・質感"
+    tags: [shiny skin, pale skin, dark skin, tan, wet]

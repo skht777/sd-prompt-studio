@@ -1,0 +1,9 @@
+axis: time_weather
+groups:
+  - label: "ライティング"
+    tags: [sunlight, moonlight, backlighting, sidelighting, dappled sunlight,
+           light rays, sunbeam, spotlight, lens flare, bloom]
+  - label: "時間帯"
+    tags: [day, night, sunset, sunrise, dusk, evening, twilight]
+  - label: "天候・空"
+    tags: [rain, snow, snowing, fog, wind, cloudy sky, blue sky, starry sky, full moon]

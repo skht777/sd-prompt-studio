@@ -1,0 +1,10 @@
+# 軸別定番辞書(M5 設計 §3)。全タグ catalog 実在・post 500 以上目安(pipeline が突合)
+axis: framing
+groups:
+  - label: "アングル"
+    tags: [from below, from above, from behind, from side, straight-on, dutch angle, pov]
+  - label: "距離・フレーミング"
+    tags: [close-up, upper body, cowboy shot, full body, portrait, wide shot]
+  - label: "視線・顔向き"
+    tags: [looking at viewer, looking away, looking back, looking to the side,
+           looking up, looking down, facing away, eye contact, head tilt]

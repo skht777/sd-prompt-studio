@@ -1,0 +1,8 @@
+axis: activity
+groups:
+  - label: "姿勢"
+    tags: [standing, sitting, lying, kneeling, squatting, leaning forward, arched back]
+  - label: "動き"
+    tags: [walking, running, jumping, stretching, dancing]
+  - label: "手・腕"
+    tags: [waving, crossed arms, hand up, hand on hip, arm support, holding book, holding cup]
