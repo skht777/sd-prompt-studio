@@ -23,6 +23,8 @@ pub struct AppState {
     pub styles: Arc<StyleSeeds>,
     /// シーンの種(seeds/starters/presets.yaml。ビルダー着手前のカード配信 API が参照する)
     pub starters: Arc<StarterSeeds>,
+    /// 軸別定番辞書(seeds/defaults/*.yaml。ブラウズのピン留めと空スロット縮退が参照する)
+    pub defaults: Arc<crate::services::defaults::DefaultSeeds>,
     /// aliases 全対(antecedent → consequent)。catalog 不在時は空マップで縮退
     pub aliases: Arc<HashMap<String, String>>,
     /// catalog の全タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退

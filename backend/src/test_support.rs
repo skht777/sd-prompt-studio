@@ -195,6 +195,10 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
             crate::services::starters::StarterSeeds::load(&seeds.join("starters"))
                 .expect("test starter seeds"),
         ),
+        defaults: Arc::new(
+            crate::services::defaults::DefaultSeeds::load(&seeds.join("defaults"))
+                .expect("test defaults"),
+        ),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(

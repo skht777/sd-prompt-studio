@@ -10,6 +10,7 @@ pub fn build_app(state: AppState) -> Router {
     let api = Router::new()
         .merge(crate::routers::compose::router())
         .merge(crate::routers::decompose::router())
+        .merge(crate::routers::defaults::router())
         .merge(crate::routers::export::router())
         .merge(crate::routers::groups::router())
         .merge(crate::routers::health::router())

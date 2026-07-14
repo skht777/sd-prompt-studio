@@ -290,6 +290,27 @@ impl Catalog {
         Ok(map)
     }
 
+    /// 複数タグ名の `post_count` を1クエリで引く(defaults のブラウズ用チップ表示)
+    /// - 該当なしタグは結果に含まれない
+    pub fn lookup_post_counts(
+        &self,
+        names: &[String],
+    ) -> Result<HashMap<String, i64>, CatalogError> {
+        if names.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let conn = self.open()?;
+        let placeholders = vec!["?"; names.len()].join(", ");
+        let sql = format!("SELECT name, post_count FROM tags WHERE name IN ({placeholders})");
+        let mut stmt = conn.prepare(&sql)?;
+        let map = stmt
+            .query_map(rusqlite::params_from_iter(names.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(map)
+    }
+
     /// tags 全名を `post_count` 降順でロードする(起動時に1回)
     pub fn load_tag_vocabulary(&self) -> Result<TagVocabulary, CatalogError> {
         let conn = self.open()?;
@@ -767,6 +788,32 @@ mod tests {
         assert_eq!(map["school uniform"].ja.as_deref(), Some("学校制服"));
         assert_eq!(map["serafuku"].ja_source.as_deref(), Some("machine"));
         assert!(!map.contains_key("1girl")); // 訳がないタグは含まれない
+    }
+
+    #[test]
+    fn 複数タグのpost数を一括で引ける() {
+        let cat = build_test_catalog();
+        let catalog = Catalog::new(&cat.path);
+        let names = vec![
+            "classroom".to_string(),
+            "school uniform".to_string(),
+            "no such tag".to_string(),
+        ];
+        let map = catalog.lookup_post_counts(&names).unwrap();
+        assert_eq!(map["classroom"], 120_000);
+        assert_eq!(map["school uniform"], 832_265);
+        assert!(!map.contains_key("no such tag")); // 該当なしタグは含まれない
+    }
+
+    #[test]
+    fn post数照会で空のタグ名リストは空マップを返す() {
+        let cat = build_test_catalog();
+        assert!(
+            Catalog::new(&cat.path)
+                .lookup_post_counts(&[])
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
