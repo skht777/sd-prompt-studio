@@ -1,0 +1,11 @@
+# 同梱テンプレ(M5 設計 §4)。品質タグ・ネガはプリセットが補完するため収録しない
+id: scenery-autumn
+label: "秋の風景(キャラ無し)"
+description: "紅葉の森と川。背景の練習にも"
+target_preset: illustrious-xl-v10
+slots:
+  subject: [no humans]
+  location: [forest, river, bridge]
+  time_weather: [sunlight, fog]
+  framing: [wide shot]
+  other: [scenery, autumn leaves, depth of field]

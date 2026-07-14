@@ -1,0 +1,13 @@
+# 同梱テンプレ(M5 設計 §4)。品質タグ・ネガはプリセットが補完するため収録しない
+id: dynamic-motion
+label: "ダイナミックな動き"
+description: "走りと風の躍動感"
+target_preset: illustrious-xl-v10
+slots:
+  subject: [1girl, solo]
+  appearance: [long hair]
+  activity: [running]
+  framing: [from side, wide shot]
+  location: [outdoors]
+  time_weather: [sunset, wind, lens flare]
+  other: [motion blur, floating hair, falling petals]

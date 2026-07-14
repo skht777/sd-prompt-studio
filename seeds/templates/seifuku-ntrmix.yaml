@@ -1,0 +1,14 @@
+# 同梱テンプレ(M5 設計 §4)。品質タグ・ネガはプリセットが補完するため収録しない
+id: seifuku-ntrmix
+label: "制服の女の子(NTR MIX)"
+description: "教室×制服の定番構成(NTR MIX 推奨設定)"
+target_preset: ntr-mix-recommend
+slots:
+  subject: [1girl, solo]
+  appearance: [long hair, black hair, twintails, blue eyes]
+  attire: [school uniform, pleated skirt]
+  location: [classroom]
+  activity: [sitting, looking at viewer]
+  expression: [light smile]
+  time_weather: [sunlight]
+  other: [depth of field]
