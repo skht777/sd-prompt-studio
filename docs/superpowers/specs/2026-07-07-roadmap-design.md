@@ -2,6 +2,7 @@
 
 Status: Approved 2026-07-07(brainstorming セッションで承認)
 上位仕様: `docs/spec-product.md` / `docs/spec-architecture.md`(§6 の粗いマイルストーンを本書で詳細化)
+更新: M1〜M4 完走(2026-07-14)。M5 以降は `2026-07-14-roadmap-m5-m6-design.md` を参照
 
 ## 決定事項(前提)
 

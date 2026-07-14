@@ -28,8 +28,8 @@ text(A1111 風 — ネガ行+推奨パラメータ # 注記+LoRA行)/wildcard(pr
 ExportModal(結果プレビュー+保存+text コピー)+ utils/download.ts、PreviewPane にエクスポート
 導線。e2e 新規2本(export-flow / recipe-export)で「レシピ保存→開く→エクスポート」まで主要フロー
 全区間を網羅。spec: `docs/superpowers/specs/2026-07-08-m4-design.md` §5〜§7)。
-**M1〜M4 完走**。次のマイルストーンは未定(`docs/superpowers/specs/2026-07-07-roadmap-design.md`
-のロードマップ更新から着手)。
+**M1〜M4 完走**。ロードマップ更新済み(2026-07-14): 次は **M5(知見取込・seeds 拡充)** →
+M6(レシピ運用強化)。工程は `docs/superpowers/specs/2026-07-14-roadmap-m5-m6-design.md` を参照。
 まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)
