@@ -1506,3 +1506,110 @@ def test_共起topKはcount同数ならpmi降順で残す(db_with_tags, tmp_path
 def test_存在しないstats_dbで共起計算は明確なエラー(db_with_tags, tmp_path):
     with pytest.raises(FileNotFoundError, match="stats-db"):
         build_catalog.import_cooccurrence(db_with_tags, tmp_path / "none.db")
+
+
+# --- templates 検証テスト(M5: _validate_template_seeds / validate_seeds templates 節) ---
+
+
+def test_templates検証は未知タグと未知プリセットを検出する(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "models",
+        "test-preset.yaml",
+        "id: test-preset\n",
+    )
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: サンプル\ndescription: 説明\ntarget_preset: no-such-preset\n"
+        "slots:\n  subject: [1girl]\n  location: [classroom, no_such_place]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("no_such_place" in e for e in errors)
+    assert any("no-such-preset" in e for e in errors)
+
+
+def test_templates検証は正常なテンプレを許容する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: サンプル\ndescription: 説明\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girl]\n  location: [classroom]\n",
+    )
+
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_templates検証は内容軸外のキーと必須フィールド欠落を検出する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "bad.yaml",
+        "id: bad\ntarget_preset: test-preset\n"
+        "slots:\n  quality: [masterpiece]\n  subject: [1girl]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("quality" in e for e in errors)      # 内容軸外
+    assert any("label" in e for e in errors)        # 必須フィールド欠落
+
+
+def test_templates検証はエイリアス表記をエラーにする(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: サンプル\ndescription: 説明\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girls]\n",  # 1girls は 1girl のエイリアス(fixtures)
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "1girls" in errors[0] and "正準" in errors[0]
+
+
+def test_templates検証は不正なYAML型を例外にせずエラーで返す(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "templates", "list.yaml", "- a\n- b\n")          # トップレベルが配列
+    _write_seed(
+        tmp_path / "templates",
+        "slots-list.yaml",
+        "id: x\nlabel: t\ndescription: d\ntarget_preset: p\nslots:\n  - 1girl\n",  # slots が配列
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)  # 例外が飛ばないこと
+
+    assert any("list.yaml" in e for e in errors)
+    assert any("slots-list.yaml" in e for e in errors)
+
+
+def test_templates検証はファイル横断のid重複を検出する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    body = (
+        "id: dup\nlabel: t\ndescription: d\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girl]\n"
+    )
+    _write_seed(tmp_path / "templates", "a.yaml", body)
+    _write_seed(tmp_path / "templates", "b.yaml", body)
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("id が重複" in e for e in errors)
+
+
+def test_starters検証はエイリアス表記をエラーにする(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "slots", "subject.yaml", "tags: [1girl, solo]\n")
+    _write_seed(
+        tmp_path / "starters",
+        "presets.yaml",
+        "starters:\n  - id: x\n    label: t\n    icon: i\n    cluster: c\n"
+        "    slots:\n      subject: [1girl, solo]\n      location: [classroom]\n"
+        "      activity: [1girls]\n",  # エイリアス表記
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("1girls" in e and "正準" in e for e in errors)
