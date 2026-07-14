@@ -439,6 +439,23 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
     known = {r[0] for r in conn.execute("SELECT name FROM tags")}
     known |= {r[0] for r in conn.execute("SELECT antecedent FROM aliases")}
     errors: list[str] = []
+    # defaults/*.yaml は正準形を強制する(M5 設計 §2: エイリアスを seeds に書かない)。
+    # - aliases.antecedent に一致 → 正準形への修正を促すエラー
+    # - tags に存在しない → 存在しないタグのエラー
+    defaults_dir = seeds_dir / "defaults"
+    if defaults_dir.is_dir():
+        tag_names = {r[0] for r in conn.execute("SELECT name FROM tags")}
+        alias_map = {r[0]: r[1] for r in conn.execute("SELECT antecedent, consequent FROM aliases")}
+        for yf in sorted(defaults_dir.glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8"))
+            for tag in _iter_declared_tags(data):
+                name = normalize_tag_name(tag)
+                if name in alias_map:
+                    errors.append(
+                        f"defaults/{yf.name}: エイリアス表記: {tag}(正準形は {alias_map[name]})"
+                    )
+                elif name not in tag_names:
+                    errors.append(f"defaults/{yf.name}: 存在しないタグ: {tag}")
     for sub in ("expressions", "styles"):
         for yf in sorted((seeds_dir / sub).glob("*.yaml")):
             # styles/year.yaml は学習メタタグ(カタログ非実在)のため突合しない(M3 設計 §6)

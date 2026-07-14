@@ -324,6 +324,44 @@ def test_seeds検証はmodelsを対象にしない(db_with_tags, tmp_path):
     assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
 
 
+def test_seeds検証はdefaultsの未知タグを検出する(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: アングル\n    tags: [from above, no_such_framing_tag]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "no_such_framing_tag" in errors[0]
+    assert "defaults/framing.yaml" in errors[0]
+
+
+def test_seeds検証はdefaultsの既知タグを許容する(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: アングル\n    tags: [from above, from side]\n",
+    )
+
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_seeds検証はdefaultsのエイリアス表記をエラーにする(db_with_tags, tmp_path):
+    # fixtures の 1girl 行は aliases に 1girls を持つ(danbooru.csv 4列目)
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: 主体\n    tags: [1girls]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "1girls" in errors[0] and "正準" in errors[0]
+
+
 def test_validate_seedsはslots_subjectの未知タグを検出する(db_with_tags, tmp_path):
     _write_seed(tmp_path / "slots", "subject.yaml", "tags: [1girl, no_such_subject_tag]\n")
     # rating はカタログ外語彙のため突合されない(存在しない語でもエラーにならない)
