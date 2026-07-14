@@ -2,7 +2,8 @@
 //!
 //! スキーマは `pipeline/catalog_schema.sql`(凍結版)をそのまま適用し、
 //! pipeline の fixtures と同等の内容(かな展開込み)を投入する。
-//! starters(`seeds/starters/presets.yaml`)の全 35 タグも含む — `post_count` は
+//! **初期 9 種のスターター**の全 35 タグを含む(M5 拡充分はルーターテストが参照しないため
+//! 対象外。全量の実在検証は pipeline `validate_seeds` が正)— `post_count` は
 //! `pipeline/fixtures/danbooru.csv` と同期し、ユニットテスト側の語彙整合を保つ
 //! (`backend/tests/starter_quality.rs` の品質ゲートとは独立: そちらは空 vocabulary)。
 
@@ -48,8 +49,8 @@ fn seed_tags_and_aliases(conn: &Connection) {
           ('^_^', 0, 'expression', 71068),
           ('long hair', 0, 'appearance', 3000000),
           ('sunset', 0, 'time_weather', 180000),
-          -- 種の品質ゲート(starter_quality.rs)向けの語彙整合: starters/presets.yaml の
-          -- 全 35 タグから既存(1girl/classroom/sunset)を除いた 32 タグ。
+          -- 種の品質ゲート(starter_quality.rs)向けの語彙整合: 初期 9 種の
+          -- 35 タグから既存(1girl/classroom/sunset)を除いた 32 タグ。
           -- post_count は pipeline/fixtures/danbooru.csv と同期
           ('solo', 0, 'subject', 3426446),
           ('embarrassed', 0, 'expression', 63012),
@@ -193,6 +194,14 @@ pub(crate) fn test_state(cat: &TestCatalog) -> crate::state::AppState {
         starters: Arc::new(
             crate::services::starters::StarterSeeds::load(&seeds.join("starters"))
                 .expect("test starter seeds"),
+        ),
+        defaults: Arc::new(
+            crate::services::defaults::DefaultSeeds::load(&seeds.join("defaults"))
+                .expect("test defaults"),
+        ),
+        templates: Arc::new(
+            crate::services::templates::TemplateSeeds::load(&seeds.join("templates"))
+                .expect("test templates"),
         ),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),

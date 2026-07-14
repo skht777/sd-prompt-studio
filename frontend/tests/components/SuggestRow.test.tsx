@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SuggestRow } from "../../src/components/SuggestRow";
+import type { AxisDefaults, DefaultTag } from "../../src/types/defaults";
 import type { SuggestHit } from "../../src/types/suggest";
 
 const HITS: SuggestHit[] = [
@@ -35,13 +36,57 @@ const HITS: SuggestHit[] = [
   { name: "apron", ja: null, ja_source: null, post_count: 200_000, pmi: 2, count: 90, matched: 1 },
 ];
 
-function stubSuggestApi(hits: SuggestHit[] = HITS) {
+function defaultTag(name: string): DefaultTag {
+  return { name, ja: null, ja_source: null, post_count: null };
+}
+
+// framing 軸の定番縮退テスト用フィクスチャ(1グループ6件。うち from side をボード搭載済み想定に使う)
+const FRAMING_DEFAULTS: AxisDefaults[] = [
+  {
+    axis: "framing",
+    groups: [
+      {
+        label: "アングル",
+        tags: [
+          "from below",
+          "from above",
+          "from behind",
+          "from side",
+          "straight-on",
+          "dutch angle",
+        ].map(defaultTag),
+      },
+    ],
+  },
+];
+
+function stubSuggestApi(hits: SuggestHit[] = HITS, defaults: AxisDefaults[] = []) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/suggest")) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve(hits) });
+      }
+      if (url.includes("/api/defaults")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(defaults) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }),
+  );
+}
+
+// 共起 API を失敗させつつ /api/defaults のみ差し替えるスタブ(定番縮退のエラー経路用)
+function stubFailingSuggestApi(defaults: AxisDefaults[]) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/suggest")) {
+        return Promise.resolve({ ok: false, json: () => Promise.resolve([]) });
+      }
+      if (url.includes("/api/defaults")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(defaults) });
       }
       return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
     }),
@@ -150,11 +195,71 @@ describe("SuggestRow", () => {
     });
   });
 
-  it("入力タグが空ならフェッチせず行も出さない", () => {
+  it("入力タグが空でも /api/suggest へはフェッチしない(定番の該当がない軸では行も出ない)", () => {
+    // attire 軸は定番フィクスチャに含まれない(defaults 既定 [])ため、
+    // ボード空でも定番未該当(状態4)で行自体は出ない
     stubSuggestApi();
     renderRow({ inputTags: [] });
     expect(screen.queryByTestId("suggest-row-attire")).toBeNull();
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    const suggestCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) => String(input).includes("/api/suggest"));
+    expect(suggestCalls).toHaveLength(0);
+  });
+
+  it("ボードが空のとき定番チップを縮退表示し、クリックで投入できる", async () => {
+    // /api/defaults → framing の定番6件(うち1件 from side はボード搭載済み)
+    stubSuggestApi(HITS, FRAMING_DEFAULTS);
+    const onAdd = vi.fn();
+    renderRow({
+      axis: "framing",
+      inputTags: [],
+      boardTags: new Set(["from side"]),
+      onAdd,
+    });
+    const chips = await screen.findAllByRole("button");
+    expect(chips.length).toBeLessThanOrEqual(5);
+    // 搭載済みは出さない
+    expect(screen.queryByText(/from side/u)).toBeNull();
+    // 定番バッジ付き
+    expect(screen.getAllByText("定番").length).toBe(chips.length);
+    fireEvent.click(chips[0]);
+    expect(onAdd).toHaveBeenCalledWith("framing", expect.any(String));
+  });
+
+  it("共起候補があるときは定番ではなく共起サジェストを出す", async () => {
+    stubSuggestApi(
+      [
+        {
+          name: "smile",
+          ja: null,
+          ja_source: null,
+          post_count: 100_000,
+          pmi: 3.5,
+          count: 200,
+          matched: 1,
+        },
+      ],
+      FRAMING_DEFAULTS,
+    );
+    renderRow({ inputTags: ["1girl"], boardTags: new Set(["1girl"]), onAdd: vi.fn() });
+    // PMI チップ
+    expect(await screen.findByText(/smile/u)).toBeInTheDocument();
+    // 定番バッジは出ない
+    expect(screen.queryByText("定番")).toBeNull();
+  });
+
+  it("共起クエリがロード中の間は定番も含めて何も出さない(ちらつき防止)", () => {
+    stubSuggestApi(HITS, FRAMING_DEFAULTS);
+    renderRow({ axis: "framing", inputTags: ["1girl"], boardTags: new Set() });
+    // フェッチ未解決の直後(isPending && fetchStatus !== "idle")は行ごと出ない
+    expect(screen.queryByTestId("suggest-row-framing")).toBeNull();
+  });
+
+  it("共起クエリがエラーのときも定番チップへ縮退する", async () => {
+    stubFailingSuggestApi(FRAMING_DEFAULTS);
+    renderRow({ axis: "framing", inputTags: ["1girl"], boardTags: new Set() });
+    expect((await screen.findAllByText("定番")).length).toBeGreaterThan(0);
   });
 
   it("表示後に入力タグが空になると行が消える(placeholderData 残留対策)", async () => {

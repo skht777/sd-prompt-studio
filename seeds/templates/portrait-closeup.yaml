@@ -1,0 +1,12 @@
+# 同梱テンプレ(M5 設計 §4)。品質タグ・ネガはプリセットが補完するため収録しない
+id: portrait-closeup
+label: "ポートレート(アップ)"
+description: "顔にフォーカスした王道の構成"
+target_preset: illustrious-xl-v10
+slots:
+  subject: [1girl, solo]
+  framing: [close-up, portrait, looking at viewer]
+  appearance: [long hair, sparkling eyes]
+  expression: [light smile]
+  time_weather: [sunlight, backlighting]
+  other: [depth of field, blurry background]

@@ -95,6 +95,10 @@ function stubApi() {
       if (url.includes("/api/seeds/expressions")) {
         return json({ presets: [], groups: [], links: [], guards: { max_tags: 5 } });
       }
+      // SuggestRow の定番縮退向け: このテストでは定番の表示自体は検証対象外のため空配列で縮退させる
+      if (url.includes("/api/defaults")) {
+        return json([]);
+      }
       return json({});
     }),
   );

@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GroupBrowser } from "../../src/components/GroupBrowser";
 import { useCatalogStore } from "../../src/stores/catalogStore";
+import { emptySlots, useSlotStore } from "../../src/stores/slotStore";
+import type { TagHit } from "../../src/types/catalog";
+import { routeTag } from "../../src/utils/slotRouting";
 
 const originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
 const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
@@ -69,7 +72,7 @@ function stubFetch() {
   );
 }
 
-function renderBrowser(onSelect: (hit: unknown) => void = () => {}) {
+function renderBrowser(onSelect: (hit: TagHit) => void = () => {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -269,5 +272,77 @@ describe("GroupBrowser", () => {
     useCatalogStore.setState({ axis: null });
     renderBrowser();
     expect(await screen.findByText("グループがありません")).toBeInTheDocument();
+  });
+
+  describe("定番ピン留め", () => {
+    const FRAMING_TREE = [
+      {
+        slug: "framing-composition",
+        parent_slug: null,
+        axis: "framing",
+        label: "構図",
+        tag_count: 0,
+        children: [],
+      },
+    ];
+
+    const FRAMING_DEFAULTS = [
+      {
+        axis: "framing",
+        groups: [
+          {
+            label: "アングル",
+            tags: [{ name: "from above", ja: "俯瞰", ja_source: "manual", post_count: 62_263 }],
+          },
+        ],
+      },
+    ];
+
+    function stubFetchFraming(defaultsOk: boolean) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation((input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes("/api/defaults")) {
+            return defaultsOk
+              ? Promise.resolve({ ok: true, json: () => Promise.resolve(FRAMING_DEFAULTS) })
+              : Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve([]) });
+          }
+          if (url.includes("/tags")) {
+            return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+          }
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(FRAMING_TREE) });
+        }),
+      );
+    }
+
+    beforeEach(() => {
+      useCatalogStore.setState({
+        query: "",
+        axis: "framing",
+        expandedGroups: [],
+        scrollTarget: null,
+      });
+      useSlotStore.setState({ slots: emptySlots() });
+    });
+
+    it("軸の先頭に定番グループがピン留めされ、展開でタグが投入できる", async () => {
+      stubFetchFraming(true);
+      renderBrowser((hit) => useSlotStore.getState().addTag(routeTag(hit), hit.name));
+
+      const pinned = await screen.findByText("定番");
+      fireEvent.click(pinned);
+      fireEvent.click(await screen.findByText("from above"));
+
+      expect(useSlotStore.getState().slots.framing.map((t) => t.name)).toContain("from above");
+    });
+
+    it("defaultsの取得に失敗しても既存グループ表示は壊れない", async () => {
+      stubFetchFraming(false);
+      renderBrowser();
+
+      expect(await screen.findByText(/構図/u)).toBeInTheDocument();
+      expect(screen.queryByText("定番")).toBeNull();
+    });
   });
 });

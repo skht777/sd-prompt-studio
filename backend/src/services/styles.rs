@@ -86,7 +86,7 @@ mod tests {
     fn 実seedsの画風辞書をロードできる() {
         let dir = styles_seeds_dir();
         let seeds = StyleSeeds::load(&dir).unwrap();
-        assert_eq!(seeds.media.len(), 16);
+        assert_eq!(seeds.media.len(), 20);
         assert_eq!(seeds.year.len(), 6);
         assert_eq!(seeds.bands.strong, 500);
         assert_eq!(seeds.bands.moderate, 100);

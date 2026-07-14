@@ -1,0 +1,13 @@
+# 同梱テンプレ(M5 設計 §4)。品質タグ・ネガはプリセットが補完するため収録しない
+id: swimsuit-beach
+label: "海辺の水着"
+description: "真夏のビーチ、全身構図"
+target_preset: noobai-xl-epred
+slots:
+  subject: [1girl, solo]
+  attire: [one-piece swimsuit]
+  location: [beach, ocean]
+  time_weather: [blue sky, day, sunlight]
+  framing: [full body]
+  expression: [smile]
+  activity: [standing]

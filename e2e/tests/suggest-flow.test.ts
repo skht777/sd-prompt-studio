@@ -8,9 +8,11 @@ import { expect, test } from "@playwright/test";
 test("タグ投入でサジェスト行が湧き採用でスロットと直列化に反映される", async ({ page }) => {
   await page.goto("/");
 
-  // 否定検証: 空ボード(スタートパネル前面)ではサジェスト行が 1 つも無い
+  // 否定検証: 空ボード(スタートパネル前面)では共起(PMI)チップが 1 つも無い。
+  // 定番チップ(M5 空スロット縮退・spec §3「共起サジェスト > 定番」)は
+  // ボードが空である限り意図的に残るため、行の有無ではなく PMI ラベルの有無で判定する
   await expect(page.getByTestId("starter-panel")).toBeVisible();
-  await expect(page.locator('[data-testid^="suggest-row-"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="suggest-row-"]').getByText(/^PMI /u)).toHaveCount(0);
 
   // 検索から classroom を投入。aside(complementary)は TagCatalog と PreviewPane の
   // 2 つあるが、この時点ではボードが空で PreviewPane はボタンを描画しないため、

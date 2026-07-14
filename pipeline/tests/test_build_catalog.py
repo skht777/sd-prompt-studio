@@ -105,7 +105,7 @@ def test_タグ取り込みで正準名とカテゴリとpost数が入る(db_wit
 def test_タグ取り込みは顔文字タグを保持する(db_with_tags):
     names = {r[0] for r in db_with_tags.execute("SELECT name FROM tags")}
     assert "^_^" in names and "+_+" in names
-    assert db_with_tags.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 49
+    assert db_with_tags.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 55
 
 
 def test_エイリアスは正規化して正準名に対応付く(db_with_tags):
@@ -129,7 +129,7 @@ def test_取り込み件数をタプルで返す(conn):
 
     result = build_catalog.import_tags(conn, FIXTURES / "danbooru.csv")
 
-    assert result == (49, 19)
+    assert result == (55, 19)
 
 
 def test_同名衝突は先勝ちで自己参照エイリアスは登録しない(conn, tmp_path):
@@ -193,7 +193,7 @@ def test_未知タグの翻訳は実際に除去される(db_with_tags, tmp_path
 def test_axisはCSVから付与できる(db_with_tags):
     n = build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
 
-    assert n == 38
+    assert n == 44
     assert db_with_tags.execute(
         "SELECT axis FROM tags WHERE name = 'school uniform'"
     ).fetchone() == ("attire",)
@@ -324,6 +324,44 @@ def test_seeds検証はmodelsを対象にしない(db_with_tags, tmp_path):
     assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
 
 
+def test_seeds検証はdefaultsの未知タグを検出する(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: アングル\n    tags: [from above, no_such_framing_tag]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "no_such_framing_tag" in errors[0]
+    assert "defaults/framing.yaml" in errors[0]
+
+
+def test_seeds検証はdefaultsの既知タグを許容する(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: アングル\n    tags: [from above, from side]\n",
+    )
+
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_seeds検証はdefaultsのエイリアス表記をエラーにする(db_with_tags, tmp_path):
+    # fixtures の 1girl 行は aliases に 1girls を持つ(danbooru.csv 4列目)
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: 主体\n    tags: [1girls]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "1girls" in errors[0] and "正準" in errors[0]
+
+
 def test_validate_seedsはslots_subjectの未知タグを検出する(db_with_tags, tmp_path):
     _write_seed(tmp_path / "slots", "subject.yaml", "tags: [1girl, no_such_subject_tag]\n")
     # rating はカタログ外語彙のため突合されない(存在しない語でもエラーにならない)
@@ -417,7 +455,7 @@ def test_metaの値が実件数と一致する(db_full):
 
     meta = dict(db_full.execute("SELECT key, value FROM meta"))
     assert meta["mini"] == "1"
-    assert meta["count_tags"] == "49"
+    assert meta["count_tags"] == "55"
     assert meta["count_aliases"] == "19"
     assert meta["count_translations"] == "8"
     assert "T" in meta["generated_at"]  # ISO 8601 形式
@@ -430,8 +468,8 @@ def test_miniビルドはfixturesから完全なカタログを生成する(tmp_
 
     assert rc == 0
     c = sqlite3.connect(out)
-    assert c.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 49
-    assert c.execute("SELECT COUNT(*) FROM search_index").fetchone()[0] == 49
+    assert c.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 55
+    assert c.execute("SELECT COUNT(*) FROM search_index").fetchone()[0] == 55
     assert c.execute("SELECT value FROM meta WHERE key='mini'").fetchone() == ("1",)
     assert c.execute(
         "SELECT axis FROM tags WHERE name = 'classroom'"
@@ -497,6 +535,61 @@ def prod_like_seeds_root(tmp_path):
     for yf in sorted((FIXTURES / "groups").glob("*.yaml")):
         (groups_dir / yf.name).write_text(yf.read_text(encoding="utf-8"), encoding="utf-8")
     return seeds_root
+
+
+def test_defaultsの低頻度タグは警告になりビルドは失敗しない(db_with_tags, tmp_path):
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, axis, post_count) VALUES('rare tag', 0, 'framing', 120)"
+    )
+    db_with_tags.commit()
+    _write_seed(
+        tmp_path / "defaults",
+        "framing.yaml",
+        "axis: framing\ngroups:\n  - label: アングル\n    tags: [from above, rare_tag]\n",
+    )
+
+    warnings = build_catalog.collect_seed_warnings(db_with_tags, tmp_path)
+
+    assert len(warnings) == 1
+    assert "rare_tag" in warnings[0] and "120" in warnings[0]
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_templatesの低頻度タグは警告になる(db_with_tags, tmp_path):
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, axis, post_count) VALUES('rare tag', 0, 'framing', 120)"
+    )
+    db_with_tags.commit()
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: t\ndescription: d\ntarget_preset: p\nslots:\n  framing: [rare_tag]\n",
+    )
+
+    warnings = build_catalog.collect_seed_warnings(db_with_tags, tmp_path)
+
+    assert any("rare_tag" in w for w in warnings)
+
+
+def test_startersは5000未満のタグが警告になる(db_with_tags, tmp_path):
+    # street は fixtures で post 5337(警告なし)、walking は 22523(警告なし)、
+    # wide_shot は 7050(警告なし)。5000 未満の例として seductive_smile=5968 は超えるため
+    # 一時タグを使う
+    db_with_tags.execute(
+        "INSERT INTO tags(name, category, axis, post_count) VALUES('rare loc', 0, 'location', 1454)"
+    )
+    db_with_tags.commit()
+    _write_seed(
+        tmp_path / "starters",
+        "presets.yaml",
+        "starters:\n  - id: x\n    label: t\n    icon: i\n    cluster: c\n"
+        "    slots:\n      subject: [1girl, solo]\n      location: [rare_loc]\n"
+        "      activity: [walking]\n",
+    )
+
+    warnings = build_catalog.collect_seed_warnings(db_with_tags, tmp_path)
+
+    assert any("rare_loc" in w and "5000" in w for w in warnings)
 
 
 def _populate_wiki_cache(cache_dir: Path) -> None:
@@ -1468,3 +1561,131 @@ def test_共起topKはcount同数ならpmi降順で残す(db_with_tags, tmp_path
 def test_存在しないstats_dbで共起計算は明確なエラー(db_with_tags, tmp_path):
     with pytest.raises(FileNotFoundError, match="stats-db"):
         build_catalog.import_cooccurrence(db_with_tags, tmp_path / "none.db")
+
+
+# --- templates 検証テスト(M5: _validate_template_seeds / validate_seeds templates 節) ---
+
+
+def test_templates検証は未知タグと未知プリセットを検出する(db_with_tags, tmp_path):
+    _write_seed(
+        tmp_path / "models",
+        "test-preset.yaml",
+        "id: test-preset\n",
+    )
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: サンプル\ndescription: 説明\ntarget_preset: no-such-preset\n"
+        "slots:\n  subject: [1girl]\n  location: [classroom, no_such_place]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("no_such_place" in e for e in errors)
+    assert any("no-such-preset" in e for e in errors)
+
+
+def test_templates検証は正常なテンプレを許容する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: サンプル\ndescription: 説明\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girl]\n  location: [classroom]\n",
+    )
+
+    assert build_catalog.validate_seeds(db_with_tags, tmp_path) == []
+
+
+def test_templates検証は内容軸外のキーと必須フィールド欠落を検出する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "bad.yaml",
+        "id: bad\ntarget_preset: test-preset\n"
+        "slots:\n  quality: [masterpiece]\n  subject: [1girl]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("quality" in e for e in errors)      # 内容軸外
+    assert any("label" in e for e in errors)        # 必須フィールド欠落
+
+
+def test_templates検証はエイリアス表記をエラーにする(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "sample.yaml",
+        "id: sample\nlabel: サンプル\ndescription: 説明\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girls]\n",  # 1girls は 1girl のエイリアス(fixtures)
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert len(errors) == 1
+    assert "1girls" in errors[0] and "正準" in errors[0]
+
+
+def test_templates検証は不正なYAML型を例外にせずエラーで返す(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "templates", "list.yaml", "- a\n- b\n")          # トップレベルが配列
+    _write_seed(
+        tmp_path / "templates",
+        "slots-list.yaml",
+        "id: x\nlabel: t\ndescription: d\ntarget_preset: p\nslots:\n  - 1girl\n",  # slots が配列
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)  # 例外が飛ばないこと
+
+    assert any("list.yaml" in e for e in errors)
+    assert any("slots-list.yaml" in e for e in errors)
+
+
+def test_templates検証はファイル横断のid重複を検出する(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    body = (
+        "id: dup\nlabel: t\ndescription: d\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girl]\n"
+    )
+    _write_seed(tmp_path / "templates", "a.yaml", body)
+    _write_seed(tmp_path / "templates", "b.yaml", body)
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("id が重複" in e for e in errors)
+
+
+def test_templates検証はidやtarget_presetが文字列でない場合をエラーにする(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "models", "test-preset.yaml", "id: test-preset\n")
+    _write_seed(
+        tmp_path / "templates",
+        "bad-id-list.yaml",
+        "id: [a, b]\nlabel: t\ndescription: d\ntarget_preset: test-preset\n"
+        "slots:\n  subject: [1girl]\n",
+    )
+    _write_seed(
+        tmp_path / "templates",
+        "bad-preset-list.yaml",
+        "id: sample\nlabel: t\ndescription: d\ntarget_preset: [a, b]\n"
+        "slots:\n  subject: [1girl]\n",
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)  # 例外が飛ばないこと
+
+    assert any("id" in e and "文字列" in e for e in errors)
+    assert any("target_preset" in e and "文字列" in e for e in errors)
+
+
+def test_starters検証はエイリアス表記をエラーにする(db_with_tags, tmp_path):
+    _write_seed(tmp_path / "slots", "subject.yaml", "tags: [1girl, solo]\n")
+    _write_seed(
+        tmp_path / "starters",
+        "presets.yaml",
+        "starters:\n  - id: x\n    label: t\n    icon: i\n    cluster: c\n"
+        "    slots:\n      subject: [1girl, solo]\n      location: [classroom]\n"
+        "      activity: [1girls]\n",  # エイリアス表記
+    )
+
+    errors = build_catalog.validate_seeds(db_with_tags, tmp_path)
+
+    assert any("1girls" in e and "正準" in e for e in errors)

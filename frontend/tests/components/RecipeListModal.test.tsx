@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecipeListModal } from "../../src/components/RecipeListModal";
 import { emptySlots, recipeSnapshot, useSlotStore } from "../../src/stores/slotStore";
@@ -21,6 +21,16 @@ const FULL_RECIPE = {
   loras: [{ name: "my_lora", model_weight: 0.8, clip_weight: 0.7 }],
 };
 
+const TEMPLATES = [
+  {
+    id: "portrait-closeup",
+    label: "ポートレート(アップ)",
+    description: "顔まわりを大きく見せる構図の初期値",
+    target_preset: "illustrious-xl-v10",
+    slots: { subject: [{ name: "1girl", ja: null, ja_source: null }] },
+  },
+];
+
 function stubApi(onCall?: (url: string, init?: RequestInit) => void) {
   vi.stubGlobal(
     "fetch",
@@ -32,6 +42,23 @@ function stubApi(onCall?: (url: string, init?: RequestInit) => void) {
       }
       if (url === "/api/recipes/1" && init?.method === "DELETE") {
         return Promise.resolve({ ok: true, json: () => Promise.resolve(null) });
+      }
+      if (url === "/api/templates") {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
+    }),
+  );
+}
+
+// テンプレ(同梱)のテスト専用スタブ: /api/templates のみ実データを返し、他は既存レシピと同様
+function stubApiWithTemplates() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/templates") {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(TEMPLATES) });
       }
       return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
     }),
@@ -98,6 +125,9 @@ describe("RecipeListModal", () => {
           const { loras: _loras, ...withoutLoras } = FULL_RECIPE;
           return Promise.resolve({ ok: true, json: () => Promise.resolve(withoutLoras) });
         }
+        if (url === "/api/templates") {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        }
         return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
       }),
     );
@@ -146,6 +176,9 @@ describe("RecipeListModal", () => {
         if (url === "/api/recipes/1" && init?.method === "DELETE") {
           return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
         }
+        if (url === "/api/templates") {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        }
         return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
       }),
     );
@@ -166,6 +199,9 @@ describe("RecipeListModal", () => {
           // 解決しない Promise で pending 状態を固定する
           return new Promise(() => {});
         }
+        if (url === "/api/templates") {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        }
         return Promise.resolve({ ok: true, json: () => Promise.resolve(SUMMARIES) });
       }),
     );
@@ -179,5 +215,31 @@ describe("RecipeListModal", () => {
     });
     expect(screen.getByRole("button", { name: "学園もの を複製" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "学園もの を削除" })).toBeDisabled();
+  });
+
+  it("テンプレセクションが表示され、開くとボード展開とプリセット切替が行われる", async () => {
+    stubApiWithTemplates();
+    renderModal();
+
+    fireEvent.click(await screen.findByText("ポートレート(アップ)"));
+
+    await waitFor(() => {
+      const s = useSlotStore.getState();
+      expect(s.modelId).toBe("illustrious-xl-v10");
+      expect(s.slots.subject.map((t) => t.name)).toContain("1girl");
+      // 未保存の新規扱い(markSaved しない)
+      expect(s.recipeId ?? null).toBeNull();
+    });
+  });
+
+  it("テンプレには削除・複製ボタンが出ない", async () => {
+    stubApiWithTemplates();
+    renderModal();
+
+    const row = (await screen.findByText("ポートレート(アップ)")).closest("li");
+
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).queryByRole("button", { name: /削除/u })).toBeNull();
+    expect(within(row as HTMLElement).queryByRole("button", { name: /複製/u })).toBeNull();
   });
 });

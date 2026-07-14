@@ -1,0 +1,12 @@
+# 同梱テンプレ(M5 設計 §4)。品質タグ・ネガはプリセットが補完するため収録しない
+id: yukata-matsuri
+label: "浴衣で夏祭り"
+description: "夜の祭り、提灯と花火"
+target_preset: illustrious-xl-v10
+slots:
+  subject: [1girl, solo]
+  attire: [yukata, obi]
+  location: [festival, lantern]
+  time_weather: [night, fireworks]
+  framing: [looking back, upper body]
+  expression: [light smile]

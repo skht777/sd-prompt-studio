@@ -29,6 +29,61 @@ struct Cli {
     user_db: std::path::PathBuf,
 }
 
+/// 起動時ロードするプリセット・静的シードをまとめて読み込む(不正 YAML は起動エラー — 機能の
+/// 中核のため縮退しない)。`main` の行数を抑えるための抽出(defaults 追加で `too_many_lines` 超過)
+struct Seeds {
+    presets: PresetRegistry,
+    slots: SlotSeeds,
+    rules: sd_prompt_studio_backend::services::rules::RuleSet,
+    expressions: sd_prompt_studio_backend::services::expressions::ExpressionSeeds,
+    styles: sd_prompt_studio_backend::services::styles::StyleSeeds,
+    starters: sd_prompt_studio_backend::services::starters::StarterSeeds,
+    defaults: sd_prompt_studio_backend::services::defaults::DefaultSeeds,
+    templates: sd_prompt_studio_backend::services::templates::TemplateSeeds,
+}
+
+fn load_seeds(seeds_dir: &std::path::Path) -> anyhow::Result<Seeds> {
+    let presets = PresetRegistry::load(&seeds_dir.join("models"))
+        .map_err(|e| anyhow::anyhow!("プリセットのロードに失敗: {e}"))?;
+    let slots = SlotSeeds::load(&seeds_dir.join("slots"))
+        .map_err(|e| anyhow::anyhow!("静的シードのロードに失敗: {e}"))?;
+    let rules = sd_prompt_studio_backend::services::rules::RuleSet::load(&seeds_dir.join("rules"))
+        .map_err(|e| anyhow::anyhow!("検証ルールのロードに失敗: {e}"))?;
+    let expressions = sd_prompt_studio_backend::services::expressions::ExpressionSeeds::load(
+        &seeds_dir.join("expressions"),
+    )
+    .map_err(|e| anyhow::anyhow!("表情辞書のロードに失敗: {e}"))?;
+    let styles =
+        sd_prompt_studio_backend::services::styles::StyleSeeds::load(&seeds_dir.join("styles"))
+            .map_err(|e| anyhow::anyhow!("画風辞書のロードに失敗: {e}"))?;
+    let starters = sd_prompt_studio_backend::services::starters::StarterSeeds::load(
+        &seeds_dir.join("starters"),
+    )
+    .map_err(|e| anyhow::anyhow!("シーンの種のロードに失敗: {e}"))?;
+    let defaults = sd_prompt_studio_backend::services::defaults::DefaultSeeds::load(
+        &seeds_dir.join("defaults"),
+    )
+    .map_err(|e| anyhow::anyhow!("定番辞書のロードに失敗: {e}"))?;
+    let templates = sd_prompt_studio_backend::services::templates::TemplateSeeds::load(
+        &seeds_dir.join("templates"),
+    )
+    .map_err(|e| anyhow::anyhow!("テンプレのロードに失敗: {e}"))?;
+    // target_preset が実在プリセット id かを突合する(不整合は起動エラー — 縮退しない)
+    templates
+        .validate_against(&presets)
+        .map_err(|e| anyhow::anyhow!("テンプレのロードに失敗: {e}"))?;
+    Ok(Seeds {
+        presets,
+        slots,
+        rules,
+        expressions,
+        styles,
+        starters,
+        defaults,
+        templates,
+    })
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -49,25 +104,8 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    // プリセット・静的シードは起動時ロード(不正 YAML は起動エラー — 機能の中核のため縮退しない)
-    let presets = PresetRegistry::load(&cli.seeds.join("models"))
-        .map_err(|e| anyhow::anyhow!("プリセットのロードに失敗: {e}"))?;
-    let slot_seeds = SlotSeeds::load(&cli.seeds.join("slots"))
-        .map_err(|e| anyhow::anyhow!("静的シードのロードに失敗: {e}"))?;
-    let rules = sd_prompt_studio_backend::services::rules::RuleSet::load(&cli.seeds.join("rules"))
-        .map_err(|e| anyhow::anyhow!("検証ルールのロードに失敗: {e}"))?;
-    let expressions = sd_prompt_studio_backend::services::expressions::ExpressionSeeds::load(
-        &cli.seeds.join("expressions"),
-    )
-    .map_err(|e| anyhow::anyhow!("表情辞書のロードに失敗: {e}"))?;
-    let styles =
-        sd_prompt_studio_backend::services::styles::StyleSeeds::load(&cli.seeds.join("styles"))
-            .map_err(|e| anyhow::anyhow!("画風辞書のロードに失敗: {e}"))?;
-    let starters = sd_prompt_studio_backend::services::starters::StarterSeeds::load(
-        &cli.seeds.join("starters"),
-    )
-    .map_err(|e| anyhow::anyhow!("シーンの種のロードに失敗: {e}"))?;
-    tracing::info!("プリセット {} 件をロード", presets.all().len());
+    let seeds = load_seeds(&cli.seeds)?;
+    tracing::info!("プリセット {} 件をロード", seeds.presets.all().len());
 
     // user.sqlite はユーザーデータの置き場のため必ず作成する(失敗は起動エラー)
     let user_db = sd_prompt_studio_backend::services::user_db::UserDb::init(&cli.user_db)
@@ -107,14 +145,16 @@ async fn main() -> anyhow::Result<()> {
     }
     let state = AppState {
         catalog,
-        presets: Arc::new(presets),
-        slot_seeds: Arc::new(slot_seeds),
-        expressions: Arc::new(expressions),
-        styles: Arc::new(styles),
-        starters: Arc::new(starters),
+        presets: Arc::new(seeds.presets),
+        slot_seeds: Arc::new(seeds.slots),
+        expressions: Arc::new(seeds.expressions),
+        styles: Arc::new(seeds.styles),
+        starters: Arc::new(seeds.starters),
+        defaults: Arc::new(seeds.defaults),
+        templates: Arc::new(seeds.templates),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
-        rules: Arc::new(rules),
+        rules: Arc::new(seeds.rules),
         user_db,
     };
     let app = sd_prompt_studio_backend::bootstrap::build_app(state);

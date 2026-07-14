@@ -1,0 +1,15 @@
+axis: attire
+groups:
+  - label: "制服・仕事着"
+    tags: [school uniform, serafuku, blazer, pleated skirt, business suit, office lady,
+           white shirt, necktie]
+  - label: "カジュアル"
+    tags: [t-shirt, hoodie, sweater, shorts, skirt, dress, sundress, denim]
+  - label: "和装"
+    tags: [kimono, yukata, hakama short skirt, miko, japanese clothes, obi]
+  - label: "アウター"
+    tags: [coat, jacket, cardigan]
+  - label: "水着"
+    tags: [swimsuit, school swimsuit, one-piece swimsuit, competition swimsuit, bikini]
+  - label: "小物"
+    tags: [glasses, hair ribbon, hair ornament, hat, beret, headband, necklace, choker]

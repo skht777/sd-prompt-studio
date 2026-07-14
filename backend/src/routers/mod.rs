@@ -1,5 +1,6 @@
 pub mod compose;
 pub mod decompose;
+pub mod defaults;
 pub mod export;
 pub mod groups;
 pub mod health;
@@ -10,3 +11,4 @@ pub mod starters;
 pub mod suggest;
 pub mod support;
 pub mod tags;
+pub mod templates;

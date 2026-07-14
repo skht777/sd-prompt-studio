@@ -122,7 +122,7 @@ mod tests {
     async fn 画風の静的シードを返す() {
         let (status, json) = get_json("/api/seeds/styles").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(json["media"].as_array().unwrap().len(), 16);
+        assert_eq!(json["media"].as_array().unwrap().len(), 20);
         assert!(
             json["year"]
                 .as_array()

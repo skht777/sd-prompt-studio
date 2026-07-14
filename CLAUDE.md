@@ -27,9 +27,15 @@ text(A1111 風 — ネガ行+推奨パラメータ # 注記+LoRA行)/wildcard(pr
 ネガ非収録)/json(recipe.json、schema `sd-prompt-studio/recipe@1`)を返却。フロントは
 ExportModal(結果プレビュー+保存+text コピー)+ utils/download.ts、PreviewPane にエクスポート
 導線。e2e 新規2本(export-flow / recipe-export)で「レシピ保存→開く→エクスポート」まで主要フロー
-全区間を網羅。spec: `docs/superpowers/specs/2026-07-08-m4-design.md` §5〜§7)。
-**M1〜M4 完走**。ロードマップ更新済み(2026-07-14): 次は **M5(知見取込・seeds 拡充)** →
-M6(レシピ運用強化)。工程は `docs/superpowers/specs/2026-07-14-roadmap-m5-m6-design.md` を参照。
+全区間を網羅。spec: `docs/superpowers/specs/2026-07-08-m4-design.md` §5〜§7)、**M5 完了**(軸別
+定番辞書: seeds/defaults 7 軸・GET /api/defaults(post_count 付き)、ブラウズ各軸の定番ピン留め+空
+スロットの定番縮退(タグ投入で共起サジェストへ切替)。同梱テンプレ: seeds/templates 7 本・GET
+/api/templates、レシピ一覧の読取専用テンプレレーン(開くとモデル切替+ボード展開、保存で通常
+レシピ化)。スターター 9→27 種、pipeline validate_seeds 拡張(defaults/templates 突合・エイリアス
+表記はエラー化・低頻度警告)。e2e template-flow 追加(全 20 本)。
+spec: `docs/superpowers/specs/2026-07-14-m5-design.md`)。
+**M1〜M5 完走**。次は **M6(レシピ運用強化。着手前チェックポイントあり)**。工程は
+`docs/superpowers/specs/2026-07-14-roadmap-m5-m6-design.md` を参照。
 まず docs/ の仕様書を読むこと:
 
 - `docs/spec-product.md` — プロダクト仕様(スロット構造、文法エンジン、表情/画風デザイナー、検証ルール、データ辞書の出典)

@@ -439,6 +439,24 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
     known = {r[0] for r in conn.execute("SELECT name FROM tags")}
     known |= {r[0] for r in conn.execute("SELECT antecedent FROM aliases")}
     errors: list[str] = []
+    # alias_map は defaults / starters / templates で共用する(重複取得を避ける)
+    tag_names = {r[0] for r in conn.execute("SELECT name FROM tags")}
+    alias_map = {r[0]: r[1] for r in conn.execute("SELECT antecedent, consequent FROM aliases")}
+    # defaults/*.yaml は正準形を強制する(M5 設計 §2: エイリアスを seeds に書かない)。
+    # - aliases.antecedent に一致 → 正準形への修正を促すエラー
+    # - tags に存在しない → 存在しないタグのエラー
+    defaults_dir = seeds_dir / "defaults"
+    if defaults_dir.is_dir():
+        for yf in sorted(defaults_dir.glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8"))
+            for tag in _iter_declared_tags(data):
+                name = normalize_tag_name(tag)
+                if name in alias_map:
+                    errors.append(
+                        f"defaults/{yf.name}: エイリアス表記: {tag}(正準形は {alias_map[name]})"
+                    )
+                elif name not in tag_names:
+                    errors.append(f"defaults/{yf.name}: 存在しないタグ: {tag}")
     for sub in ("expressions", "styles"):
         for yf in sorted((seeds_dir / sub).glob("*.yaml")):
             # styles/year.yaml は学習メタタグ(カタログ非実在)のため突合しない(M3 設計 §6)
@@ -477,12 +495,12 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
     # - 構造検証(軸数・タグ数・cluster 窓)は _validate_starter_seeds
     # - subject は静的シード slots/subject.yaml の許可リストで検証(1girl 等は catalog 上 appearance 分類のため)
     # - 他 5 軸は catalog の axis と突合。axis 未分類(NULL)は存在チェックのみ
+    # - エイリアス表記はエラーにする(正準形の強制。従来の暗黙解決は廃止)
     starters_yaml = seeds_dir / "starters" / "presets.yaml"
     if starters_yaml.exists():
         data = yaml.safe_load(starters_yaml.read_text(encoding="utf-8"))
         errors += _validate_starter_seeds(data)
         axis_of = {r[0]: r[1] for r in conn.execute("SELECT name, axis FROM tags")}
-        alias_map = {r[0]: r[1] for r in conn.execute("SELECT antecedent, consequent FROM aliases")}
         subject_seed = seeds_dir / "slots" / "subject.yaml"
         subject_allow = set()
         if subject_seed.exists():
@@ -493,7 +511,11 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
             for axis, tags in (starter.get("slots") or {}).items():
                 for tag in tags if isinstance(tags, list) else []:
                     name = normalize_tag_name(tag)
-                    name = alias_map.get(name, name)
+                    if name in alias_map:
+                        errors.append(
+                            f"starters/presets.yaml: エイリアス表記: {tag}(正準形は {alias_map[name]})"
+                        )
+                        continue
                     if name not in known:
                         errors.append(f"starters/presets.yaml: 存在しないタグ: {tag}")
                         continue
@@ -508,11 +530,104 @@ def validate_seeds(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
                             errors.append(
                                 f"starters/presets.yaml: {sid} の {tag} は軸違い({axis} 指定 / catalog は {actual})"
                             )
+    # templates/*.yaml は軸名キー配下のため明示的に突合する(M5 設計 §4)。
+    # - 構造検証は _validate_template_seeds、target_preset は seeds/models の id と突合
+    # - エイリアス表記はエラー(正準保証)。ファイル横断の id 重複もここで検出する
+    templates_dir = seeds_dir / "templates"
+    if templates_dir.is_dir():
+        preset_ids = set()
+        for mf in sorted((seeds_dir / "models").glob("*.yaml")):
+            mdata = yaml.safe_load(mf.read_text(encoding="utf-8")) or {}
+            if isinstance(mdata, dict) and mdata.get("id"):
+                preset_ids.add(mdata["id"])
+        seen_template_ids: set[str] = set()
+        for tf in sorted(templates_dir.glob("*.yaml")):
+            data = yaml.safe_load(tf.read_text(encoding="utf-8"))
+            errors += _validate_template_seeds(data, tf.name)
+            if not isinstance(data, dict):
+                continue
+            tid = data.get("id")
+            if tid and isinstance(tid, str):
+                if tid in seen_template_ids:
+                    errors.append(f"templates/{tf.name}: id が重複: {tid}")
+                seen_template_ids.add(tid)
+            target = data.get("target_preset")
+            if target and isinstance(target, str) and target not in preset_ids:
+                errors.append(f"templates/{tf.name}: 存在しないプリセット: {target}")
+            slots = data.get("slots")
+            for axis, tags in (slots.items() if isinstance(slots, dict) else []):
+                if axis == "rating":
+                    continue  # rating 語はカタログ外(M2 設計 §1 と同じ扱い)
+                for tag in tags if isinstance(tags, list) else []:
+                    if not isinstance(tag, str):
+                        continue  # 型不正は構造検証が報告済み
+                    name = normalize_tag_name(tag)
+                    if name in alias_map:
+                        errors.append(
+                            f"templates/{tf.name}: エイリアス表記: {tag}(正準形は {alias_map[name]})"
+                        )
+                    elif name not in tag_names:
+                        errors.append(f"templates/{tf.name}: 存在しないタグ: {tag}")
     return errors
+
+
+DEFAULTS_MIN_POST = 500     # 定番辞書・テンプレの post 数下限の目安(M5 設計 §2。警告のみ)
+STARTERS_MIN_POST = 5000    # スターターの post 数下限の目安(starters spec §6。警告のみ)
+
+
+def _low_post_warnings(counts, prefix: str, tags, minimum: int) -> list[str]:
+    """タグ列のうち post 数が下限目安を下回るものを警告文字列にする。"""
+    warnings = []
+    for tag in tags:
+        name = normalize_tag_name(tag)
+        count = counts.get(name)
+        if count is not None and count < minimum:
+            warnings.append(f"{prefix}: {tag} の post 数が目安未満({count} < {minimum})")
+    return warnings
+
+
+def collect_seed_warnings(conn: sqlite3.Connection, seeds_dir: Path) -> list[str]:
+    """seeds の非致命的な品質警告を集める(defaults/templates は 500、starters は 5,000)。"""
+    warnings: list[str] = []
+    counts = {r[0]: r[1] for r in conn.execute("SELECT name, post_count FROM tags")}
+    for sub, minimum in (("defaults", DEFAULTS_MIN_POST), ("templates", DEFAULTS_MIN_POST)):
+        sub_dir = seeds_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        for yf in sorted(sub_dir.glob("*.yaml")):
+            data = yaml.safe_load(yf.read_text(encoding="utf-8"))
+            if sub == "defaults":
+                tags = _iter_declared_tags(data)
+            else:
+                slots = data.get("slots") if isinstance(data, dict) else None
+                tags = [
+                    t
+                    for v in (slots.values() if isinstance(slots, dict) else [])
+                    if isinstance(v, list)
+                    for t in v
+                    if isinstance(t, str)
+                ]
+            warnings += _low_post_warnings(counts, f"{sub}/{yf.name}", tags, minimum)
+    starters_yaml = seeds_dir / "starters" / "presets.yaml"
+    if starters_yaml.exists():
+        data = yaml.safe_load(starters_yaml.read_text(encoding="utf-8"))
+        for starter in (data or {}).get("starters") or []:
+            for tags in (starter.get("slots") or {}).values():
+                if isinstance(tags, list):
+                    warnings += _low_post_warnings(
+                        counts, "starters/presets.yaml", tags, STARTERS_MIN_POST
+                    )
+    return warnings
 
 
 # シーンの種が触ってよい 6 軸(starters spec §1 の不変条件)
 STARTER_AXES = ("subject", "expression", "activity", "framing", "location", "time_weather")
+
+# テンプレが使ってよい内容軸(M5 設計 §4: 15 軸から quality/negative を除く)
+TEMPLATE_AXES = (
+    "subject", "character", "rating", "appearance", "expression", "attire",
+    "activity", "nsfw_act", "framing", "location", "time_weather", "style", "other",
+)
 
 
 def _validate_starter_seeds(data) -> list[str]:
@@ -556,6 +671,36 @@ def _validate_starter_seeds(data) -> list[str]:
         clusters = [s.get("cluster") for s in starters[w : w + 3]]
         if len(set(clusters)) != len(clusters):
             errors.append(f"{prefix}: 窓 {w // 3 + 1} に同一 cluster が重複: {clusters}")
+    return errors
+
+
+def _validate_template_seeds(data, file_name: str) -> list[str]:
+    """templates seeds の構造検証(DB 非依存の純関数)。
+    - トップレベルが dict でない等の型不正は例外にせずエラー文字列で返す
+    - id / label / description / target_preset が非空の文字列であること
+    - slots が非空 dict で、キーは TEMPLATE_AXES のみ・値は非空文字列タグの非空リスト
+    """
+    errors: list[str] = []
+    prefix = f"templates/{file_name}"
+    if not isinstance(data, dict):
+        return [f"{prefix}: トップレベルは辞書であること"]
+    for key in ("id", "label", "description", "target_preset"):
+        value = data.get(key)
+        if not value:
+            errors.append(f"{prefix}: {key} がありません")
+        elif not isinstance(value, str):
+            errors.append(f"{prefix}: {key} は文字列であること")
+    slots = data.get("slots")
+    if not isinstance(slots, dict) or not slots:
+        errors.append(f"{prefix}: slots が空か辞書ではありません")
+        return errors
+    for axis, tags in slots.items():
+        if axis not in TEMPLATE_AXES:
+            errors.append(f"{prefix}: 内容軸外のキー: {axis}")
+        if not isinstance(tags, list) or not tags or any(
+            not isinstance(t, str) or not t for t in tags
+        ):
+            errors.append(f"{prefix}: {axis} の値は空でない文字列タグのリストであること")
     return errors
 
 
@@ -977,6 +1122,9 @@ def build(
         build_search_index(conn)
         # seeds 検証は本番カタログの語彙に対してのみ意味を持つ(mini は20タグの抜粋のため除外)
         seed_errors = [] if mini else validate_seeds(conn, SEEDS_DIR)
+        if not mini:
+            for w in collect_seed_warnings(conn, SEEDS_DIR):
+                print(f"警告: {w}", file=sys.stderr)
         errors = group_errors + seed_errors + check_scale(
             conn, mini, axis_expected=stats_db is not None, cooc_expected=cooc_expected
         )

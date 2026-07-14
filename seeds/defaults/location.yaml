@@ -1,0 +1,8 @@
+axis: location
+groups:
+  - label: "屋内"
+    tags: [classroom, bedroom, kitchen, cafe, library, office, train interior, bathroom]
+  - label: "屋外・自然"
+    tags: [outdoors, beach, ocean, mountain, forest, park, garden, flower field]
+  - label: "街"
+    tags: [street, city, cityscape, rooftop, alley, train station, shrine, ruins]

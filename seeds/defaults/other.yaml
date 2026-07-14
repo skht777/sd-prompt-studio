@@ -1,0 +1,6 @@
+axis: other
+groups:
+  - label: "奥行き・ボケ"
+    tags: [depth of field, blurry background, blurry foreground, bokeh]
+  - label: "動き・演出"
+    tags: [motion blur, motion lines, floating hair, falling petals, falling leaves, cherry blossoms]
