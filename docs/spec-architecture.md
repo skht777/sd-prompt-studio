@@ -16,6 +16,8 @@ sd-prompt-studio/
 │   ├ models/         モデルプリセット(illustrious.yaml, noobai-vpred.yaml, …)
 │   ├ expressions/    七情プリセット・連動ルール
 │   ├ styles/         年代タグ・メディアタグ・LoRA 登録
+│   ├ defaults/       軸別定番辞書(7 軸。ブラウズピン留め・空スロット縮退の出典)
+│   ├ templates/      同梱テンプレ(7 本。レシピ一覧の読取専用テンプレレーンの出典)
 │   └ rules/          検証・警告ルール
 ├ data/               生成物(gitignored): catalog.sqlite / user.sqlite
 ├ docs/               spec-*.md(コミット)/ plan-*.md(gitignored)
@@ -46,6 +48,8 @@ GET  /api/suggest?tags=a,b&axis=&limit=     # 共起サジェスト(一致数→
 GET  /api/presets/models                    # モデルプリセット一覧(seeds 由来)
 GET  /api/seeds/expressions                 # 表情プリセット
 GET  /api/seeds/styles                      # 画風辞書(media/year/artist_bands)+ guards(lora_max_total 等)
+GET  /api/defaults                          # 軸別定番辞書(7 軸。seeds 由来 + catalog 照会で ja/post_count 付与)
+GET  /api/templates                         # 同梱テンプレ一覧(7 本。target_preset・スロット構造付き)
 POST /api/compose                           # スロット構造 → {prompt, negative, warnings[],
                                             #   tokens: {total, per_tag[], chunks[]}, lora_suffix}  (75トークンルール §2.4)
 CRUD /api/recipes                           # レシピ保存・一覧・複製(loras 同梱)
@@ -123,3 +127,4 @@ trigram tokenizer で部分一致)。ユーザー上書きは user.sqlite 側の
 2. **M2 文法**: モデルプリセット(Illustrious/NoobAI)+ 品質/ネガ自動補完 + 検証・警告エンジン + 逆分解(decompose)
 3. **M3 デザイナー**: 表情デザイナー + 画風デザイナー(アーティスト検索・重みブレンド・LoRA スロット)
 4. **M4 仕上げ**: 共起サジェスト + レシピ保存/エクスポート(wildcard 含む)+ e2e 整備
+5. **M5 知識拡充**: 軸別定番辞書(defaults 7 軸)+ 同梱テンプレ(templates 7 本)+ スターター 27 種 + pipeline validate_seeds 拡張(defaults/templates 突合)
