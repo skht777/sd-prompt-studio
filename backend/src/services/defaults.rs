@@ -171,4 +171,12 @@ mod tests {
         let err = DefaultSeeds::load(dir.path()).unwrap_err();
         assert!(matches!(err, PresetError::InvalidValue { .. }));
     }
+
+    #[test]
+    fn 不正なyamlは起動エラーになる() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("framing.yaml"), "axis: [broken\n").unwrap();
+        let err = DefaultSeeds::load(dir.path()).unwrap_err();
+        assert!(matches!(err, PresetError::Parse { .. }));
+    }
 }
