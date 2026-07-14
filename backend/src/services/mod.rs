@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod compose;
 pub mod decompose;
+pub mod defaults;
 pub mod export;
 pub mod expressions;
 pub mod loras;
