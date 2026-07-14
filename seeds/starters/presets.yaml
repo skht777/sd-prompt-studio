@@ -145,7 +145,7 @@ starters:
     cluster: outdoor-night
     slots:
       subject: [1girl, solo]
-      location: [outdoors]
+      location: [street]
       time_weather: [night]
       framing: [from side]
       expression: [looking away]
@@ -215,9 +215,9 @@ starters:
       location: [street]
       time_weather: [snowing]
       activity: [walking]
-  - id: fireworks-view
-    label: "花火を見上げる"
-    icon: "🎆"
+  - id: bridge-night-sky
+    label: "橋の上の夜空"
+    icon: "🌉"
     cluster: outdoor-night
     slots:
       subject: [1girl, solo]
@@ -240,7 +240,7 @@ starters:
     cluster: outdoor-calm
     slots:
       subject: [1girl, solo]
-      location: [flower]
+      location: [field, flower]
       time_weather: [day]
       activity: [lying]
       expression: [light smile]
