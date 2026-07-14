@@ -105,7 +105,7 @@ def test_タグ取り込みで正準名とカテゴリとpost数が入る(db_wit
 def test_タグ取り込みは顔文字タグを保持する(db_with_tags):
     names = {r[0] for r in db_with_tags.execute("SELECT name FROM tags")}
     assert "^_^" in names and "+_+" in names
-    assert db_with_tags.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 49
+    assert db_with_tags.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 55
 
 
 def test_エイリアスは正規化して正準名に対応付く(db_with_tags):
@@ -129,7 +129,7 @@ def test_取り込み件数をタプルで返す(conn):
 
     result = build_catalog.import_tags(conn, FIXTURES / "danbooru.csv")
 
-    assert result == (49, 19)
+    assert result == (55, 19)
 
 
 def test_同名衝突は先勝ちで自己参照エイリアスは登録しない(conn, tmp_path):
@@ -193,7 +193,7 @@ def test_未知タグの翻訳は実際に除去される(db_with_tags, tmp_path
 def test_axisはCSVから付与できる(db_with_tags):
     n = build_catalog.import_axis(db_with_tags, stats_db=None, axis_csv=FIXTURES / "axis_map.csv")
 
-    assert n == 38
+    assert n == 44
     assert db_with_tags.execute(
         "SELECT axis FROM tags WHERE name = 'school uniform'"
     ).fetchone() == ("attire",)
@@ -455,7 +455,7 @@ def test_metaの値が実件数と一致する(db_full):
 
     meta = dict(db_full.execute("SELECT key, value FROM meta"))
     assert meta["mini"] == "1"
-    assert meta["count_tags"] == "49"
+    assert meta["count_tags"] == "55"
     assert meta["count_aliases"] == "19"
     assert meta["count_translations"] == "8"
     assert "T" in meta["generated_at"]  # ISO 8601 形式
@@ -468,8 +468,8 @@ def test_miniビルドはfixturesから完全なカタログを生成する(tmp_
 
     assert rc == 0
     c = sqlite3.connect(out)
-    assert c.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 49
-    assert c.execute("SELECT COUNT(*) FROM search_index").fetchone()[0] == 49
+    assert c.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 55
+    assert c.execute("SELECT COUNT(*) FROM search_index").fetchone()[0] == 55
     assert c.execute("SELECT value FROM meta WHERE key='mini'").fetchone() == ("1",)
     assert c.execute(
         "SELECT axis FROM tags WHERE name = 'classroom'"
