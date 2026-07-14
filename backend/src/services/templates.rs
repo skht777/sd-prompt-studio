@@ -24,6 +24,8 @@ pub struct Template {
 #[derive(Debug, Clone)]
 pub struct TemplateSeeds {
     templates: Vec<Template>,
+    /// id → 実ファイル名のマッピング。`validate_against` のエラー報告で実ファイル名を参照する
+    files: std::collections::HashMap<String, String>,
 }
 
 // テンプレ 1 本分の構造検証(slots キーが内容軸外 / 空 slots / 空タグリスト)。
@@ -67,6 +69,7 @@ impl TemplateSeeds {
 
         let mut templates = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        let mut files = std::collections::HashMap::new();
         for path in entries {
             let file = path
                 .file_name()
@@ -81,12 +84,13 @@ impl TemplateSeeds {
             if !seen.insert(t.id.clone()) {
                 return Err(PresetError::DuplicateId(t.id));
             }
+            files.insert(t.id.clone(), file);
             templates.push(t);
         }
         if templates.is_empty() {
             return Err(PresetError::Empty("templates/*.yaml".to_string()));
         }
-        Ok(Self { templates })
+        Ok(Self { templates, files })
     }
 
     #[must_use]
@@ -98,8 +102,13 @@ impl TemplateSeeds {
     pub fn validate_against(&self, presets: &PresetRegistry) -> Result<(), PresetError> {
         for t in &self.templates {
             if !presets.all().iter().any(|p| p.id == t.target_preset) {
+                let file = self
+                    .files
+                    .get(&t.id)
+                    .cloned()
+                    .unwrap_or_else(|| format!("{}.yaml", t.id));
                 return Err(PresetError::InvalidValue {
-                    file: format!("{}.yaml", t.id),
+                    file,
                     detail: format!("未知の target_preset: {}", t.target_preset),
                 });
             }
@@ -168,6 +177,26 @@ mod tests {
         let seeds = TemplateSeeds::load(dir.path()).unwrap();
         let err = seeds.validate_against(&presets).unwrap_err();
         assert!(matches!(err, PresetError::InvalidValue { .. }));
+    }
+
+    #[test]
+    fn validate_againstのエラーは実ファイル名を報告する() {
+        let presets =
+            PresetRegistry::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../seeds/models"))
+                .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        // ファイル名(mismatch.yaml)と id(different-id)を意図的に乖離させる
+        std::fs::write(
+            dir.path().join("mismatch.yaml"),
+            "id: different-id\nlabel: t\ndescription: d\ntarget_preset: no-such-preset\nslots:\n  subject: [1girl]\n",
+        )
+        .unwrap();
+        let seeds = TemplateSeeds::load(dir.path()).unwrap();
+        let err = seeds.validate_against(&presets).unwrap_err();
+        match err {
+            PresetError::InvalidValue { file, .. } => assert_eq!(file, "mismatch.yaml"),
+            other => panic!("unexpected: {other:?}"),
+        }
     }
 
     #[test]
