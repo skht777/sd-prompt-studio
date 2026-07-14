@@ -20,6 +20,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(crate::routers::starters::router())
         .merge(crate::routers::suggest::router())
         .merge(crate::routers::tags::router())
+        .merge(crate::routers::templates::router())
         .with_state(state);
 
     let mut app = Router::new().nest("/api", api);

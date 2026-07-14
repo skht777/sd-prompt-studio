@@ -39,6 +39,7 @@ struct Seeds {
     styles: sd_prompt_studio_backend::services::styles::StyleSeeds,
     starters: sd_prompt_studio_backend::services::starters::StarterSeeds,
     defaults: sd_prompt_studio_backend::services::defaults::DefaultSeeds,
+    templates: sd_prompt_studio_backend::services::templates::TemplateSeeds,
 }
 
 fn load_seeds(seeds_dir: &std::path::Path) -> anyhow::Result<Seeds> {
@@ -63,6 +64,14 @@ fn load_seeds(seeds_dir: &std::path::Path) -> anyhow::Result<Seeds> {
         &seeds_dir.join("defaults"),
     )
     .map_err(|e| anyhow::anyhow!("定番辞書のロードに失敗: {e}"))?;
+    let templates = sd_prompt_studio_backend::services::templates::TemplateSeeds::load(
+        &seeds_dir.join("templates"),
+    )
+    .map_err(|e| anyhow::anyhow!("テンプレのロードに失敗: {e}"))?;
+    // target_preset が実在プリセット id かを突合する(不整合は起動エラー — 縮退しない)
+    templates
+        .validate_against(&presets)
+        .map_err(|e| anyhow::anyhow!("テンプレのロードに失敗: {e}"))?;
     Ok(Seeds {
         presets,
         slots,
@@ -71,6 +80,7 @@ fn load_seeds(seeds_dir: &std::path::Path) -> anyhow::Result<Seeds> {
         styles,
         starters,
         defaults,
+        templates,
     })
 }
 
@@ -141,6 +151,7 @@ async fn main() -> anyhow::Result<()> {
         styles: Arc::new(seeds.styles),
         starters: Arc::new(seeds.starters),
         defaults: Arc::new(seeds.defaults),
+        templates: Arc::new(seeds.templates),
         aliases: Arc::new(aliases),
         vocabulary: Arc::new(vocabulary),
         rules: Arc::new(seeds.rules),

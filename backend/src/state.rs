@@ -9,6 +9,7 @@ use crate::services::presets::{PresetRegistry, SlotSeeds};
 use crate::services::rules::RuleSet;
 use crate::services::starters::StarterSeeds;
 use crate::services::styles::StyleSeeds;
+use crate::services::templates::TemplateSeeds;
 use crate::services::user_db::UserDb;
 
 /// 起動時にロードした読み取り専用データの共有(M2 設計: 起動時ロード方式)
@@ -25,6 +26,8 @@ pub struct AppState {
     pub starters: Arc<StarterSeeds>,
     /// 軸別定番辞書(seeds/defaults/*.yaml。ブラウズのピン留めと空スロット縮退が参照する)
     pub defaults: Arc<crate::services::defaults::DefaultSeeds>,
+    /// 同梱テンプレート(seeds/templates/*.yaml。テンプレ配信 API が参照する)
+    pub templates: Arc<TemplateSeeds>,
     /// aliases 全対(antecedent → consequent)。catalog 不在時は空マップで縮退
     pub aliases: Arc<HashMap<String, String>>,
     /// catalog の全タグ語彙(unknown-tag 判定用)。catalog 不在時は空で縮退

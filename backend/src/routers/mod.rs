@@ -11,3 +11,4 @@ pub mod starters;
 pub mod suggest;
 pub mod support;
 pub mod tags;
+pub mod templates;
