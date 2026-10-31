@@ -33,7 +33,7 @@ esac
 # --- 1) catalog.sqlite の存在確認(無くても起動はするが検索 API は機能しない) ---
 if [[ ! -f data/catalog.sqlite ]]; then
   echo "⚠ data/catalog.sqlite がありません — 検索・decompose・サジェストは動きません。" >&2
-  echo "   生成手順: CLAUDE.md の「データパイプライン」を参照(pipeline/build_catalog.py)" >&2
+  echo "   生成手順: AGENTS.md の「データパイプライン」を参照(pipeline/build_catalog.py)" >&2
 fi
 
 # --- 2) data/ の書き込み権限(コンテナ内 studio ユーザーの UID がホストと異なるため、

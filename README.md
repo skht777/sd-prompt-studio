@@ -6,6 +6,6 @@ Danbooru タグベースのアニメ系画像生成モデル(Illustrious XL / No
 
 ## 開発
 
-セットアップとコマンドは [CLAUDE.md](CLAUDE.md) を参照。
+セットアップとコマンドは [AGENTS.md](AGENTS.md) を参照。
 catalog.sqlite は pipeline で生成し(コーパス派生データのため再配布しない)、
 backend には `cargo run -- --catalog <path>` または環境変数 `CATALOG_PATH` で渡す。

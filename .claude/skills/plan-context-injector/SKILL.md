@@ -14,7 +14,7 @@ allowed-tools: Read, Grep, Glob
 
 ### 1. 共通注意事項の注入（常時）
 
-CLAUDE.md の「開発規約」セクションを読み、その内容を必ず注入する。
+AGENTS.md の「開発規約」セクションを読み、その内容を必ず注入する。
 これにはTDD、Git Workflow、計画書の保管などプロジェクト共通の注意事項が含まれる。
 
 ### 2. 変更スコープに応じたルール注入
@@ -42,7 +42,7 @@ CLAUDE.md の「開発規約」セクションを読み、その内容を必ず�
 ```markdown
 ### 適用ルール
 
-**共通注意事項（CLAUDE.md）:**
+**共通注意事項（AGENTS.md）:**
 - TDD: Red → Green → Refactor を小刻みに回す
 - Git: 1つの論理的変更単位ごとにコミット、Tidy First
 - 計画書: docs/plan-*.md に保存
