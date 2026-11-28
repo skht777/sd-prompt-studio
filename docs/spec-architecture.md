@@ -119,7 +119,7 @@ trigram tokenizer で部分一致)。ユーザー上書きは user.sqlite 側の
 ## 5. 開発・運用
 
 - lint/format: oxlint 1.x + oxfmt(TS)、cargo fmt + clippy -D warnings(Rust)。husky pre-commit で lint-staged
-- CI(GitHub Actions): backend lint+test / frontend lint / frontend test / e2e / docker build のジョブ分割、`node-version-file: .node-version`(24)、Swatinem/rust-cache
+- CI(GitHub Actions): backend lint+test / frontend lint / frontend test / e2e / docker build のジョブ分割、`node-version-file: .node-version`(26)、Swatinem/rust-cache
 - e2e: Playwright の `webServer` で backend(専用ポート)+ frontend を自動起動。フィクスチャ用の小さな catalog.sqlite を `e2e/fixtures/` に生成して使う
 - Docker: マルチステージ(frontend build → cargo build → debian-slim)。volumes: `./data:/app/data`。`.env.example` を用意
 - ドキュメント: 仕様は `docs/spec-*.md`(コミット)、作業計画は `docs/plan-*.md`(gitignored)
