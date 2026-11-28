@@ -12,6 +12,7 @@ import { copyLabel, copyText } from "../utils/clipboard";
 import { toRecipeSlots } from "../utils/slots";
 import { BudgetBar } from "./BudgetBar";
 import { ExportModal } from "./export/ExportModal";
+import { GenParamsPanel } from "./GenParamsPanel";
 import { WarningList } from "./WarningList";
 
 // エクスポート形式のドロップダウン項目(m4-design §5 の 3 形式)
@@ -186,27 +187,7 @@ export function PreviewPane() {
         </div>
       )}
       <div className="mt-auto flex flex-col gap-3">
-        {preset !== undefined && (
-          <div>
-            <h2 className="mb-1.5 text-xs font-bold text-muted">
-              推奨生成パラメータ({preset.name})
-            </h2>
-            <div className="grid grid-cols-2 gap-1.5 text-xs">
-              <div className="rounded border border-line bg-s2 px-2 py-1">
-                CFG {preset.gen_params.cfg}
-              </div>
-              <div className="rounded border border-line bg-s2 px-2 py-1">
-                Steps {preset.gen_params.steps}
-              </div>
-              <div className="rounded border border-line bg-s2 px-2 py-1">
-                {preset.gen_params.sampler}
-              </div>
-              <div className="truncate rounded border border-line bg-s2 px-2 py-1">
-                {preset.gen_params.notes === "" ? "—" : preset.gen_params.notes}
-              </div>
-            </div>
-          </div>
-        )}
+        {preset !== undefined && <GenParamsPanel preset={preset} />}
         <div className="relative">
           <button
             type="button"
